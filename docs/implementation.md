@@ -6,11 +6,25 @@ jyheo는 dvkim의 checkpoint를 같은 초기 장면에서 실행하고 성공�
 
 | 항목 | 상태 |
 | --- | --- |
-| CPU 평가 로직 | 33개 테스트 통과: 관측 history, 행동 순서, 종료 조건, 오류 처리, NFE, paired 비교 |
-| Diffusion queue와 forward hook | CPU의 작은 Torch network로 호출 횟수·inference mode 확인 |
-| 서버 설치·Can 재생·영상·학습 checkpoint | 서버 연결 후 통합 검증 필요. 현재 SSH timeout, 패키지·데이터 다운로드 DNS 오류 |
+| 평가 로직·실험 설정 | Mac과 서버에서 44개 테스트 통과 |
+| 서버 환경 | Python 3.11.15, torch 2.7.1+cu128, MuJoCo 3.2.7, robosuite 1.5.1, robomimic 0.5.0 |
+| Can 데이터 | 200 demos, 23,207 transitions, train 180 / valid 20, 분할 겹침 0 |
+| 시연 재생 | 118 step 전체를 두 번 재생. 두 실행 모두 task success, 실행 사이 state·관측 최대 오차 0 |
+| 초기 장면 | validation 50개·test 50개, 각 bank 내 중복과 bank 사이 겹침 0 |
+| Diffusion 연결 | 임의 가중치로 checkpoint 저장·복원, EMA, 공식 loader 출력 일치, 실제 NFE, 짧은 rollout 확인 |
 
-검증 명령: `/Users/jaeyeon/env/bin/python -m unittest discover -s tests -v`. 실제 Can의 성공률은 학습 checkpoint 평가 결과로 계산한다.
+검증 명령: `python -m unittest discover -s tests -v`. 서버 프로젝트는 `/home/jyheo/policy-sampling-study`다. 검증 JSON은 `runs/server-verification`, 영상은 `videos/can_demo_replay.mp4`에 있다. 학습된 정책의 성공률은 dvkim의 checkpoint로 평가한다.
+
+### 시연 재생과 원본 데이터의 차이
+
+| 비교 | 확인한 값 |
+| --- | --- |
+| 현재 환경에서 두 번 재생 | 전체 state·관측 오차 0, 모두 task success |
+| 원본 대비 전체 state 최대 차이 | 28.4214. 작업공간 밖 Milk 객체의 각속도 성분 |
+| 원본 대비 Can 위치 차이 | 최대 5.21cm, 마지막 저장 시점 1.03cm |
+| 원본 대비 로봇 끝단 위치 차이 | 최대 1.02mm |
+
+초기 state와 simulation time은 원본과 같다. 이후 궤적 차이의 원인은 추가 확인 대상이다. 본평가에서는 이번에 검증한 설치 버전과 동일한 초기 장면 bank를 두 정책에 함께 사용한다. 자세한 값은 `replay_diagnostic.json`에 기록했다.
 
 ### dvkim이 전달할 것
 
@@ -60,9 +74,11 @@ source .venv/bin/activate
 mkdir -p runs videos
 ```
 
-위 wheel 조합은 [PyTorch 공식 설치 목록](https://pytorch.org/get-started/previous-versions/#v271)과 [Blackwell 지원 안내](https://pytorch.org/blog/pytorch-2-7/)를 따른 설치 후보이며, 서버에서 CUDA 검증을 통과한 뒤 버전을 고정한다. Python 3.11이 없다면 먼저 별도 Conda 환경에 설치하고 활성화한다. 설치 결과는 `logs/setup_*.log`, `logs/freeze_*.txt`에 남는다.
+위 wheel 조합은 [PyTorch 공식 설치 목록](https://pytorch.org/get-started/previous-versions/#v271)과 [Blackwell 지원 안내](https://pytorch.org/blog/pytorch-2-7/)를 따르며, 서버 GPU 0에서 CUDA 계산을 통과했다. Python 3.11이 없다면 먼저 별도 Conda 환경에 설치하고 활성화한다. 설치 결과는 `logs/setup_*.log`, `logs/freeze_*.txt`에 남는다.
 
 데이터 경로는 공식 vendor registry를 따른다. 기존 `amandlek/robomimic` 주소는 현재 [robomimic/robomimic_datasets](https://huggingface.co/datasets/robomimic/robomimic_datasets/tree/main/v1.5/can/ph)로 연결된다. 다운로드한 파일의 SHA-256으로 두 사람의 데이터를 맞춘다.
+
+공식 robomimic의 첫 import는 CLIP 캐시도 내려받는다. 이번 서버에서는 최초 실행에 수 분이 걸렸다.
 
 ### jyheo 실행 순서
 
@@ -79,6 +95,14 @@ python -m policy_study.cli compare --a runs/dp_s0_k4_h8.jsonl --b runs/flow_s0_k
 ```
 
 `flow_pkg.adapter:factory`는 dvkim이 전달한 실제 모듈명으로 바꾼다. checkpoint 선택에는 validation 장면을 쓰고 최종 수치에는 test 장면을 쓴다.
+
+### checkpoint 연결 점검
+
+```bash
+python scripts/smoke_checkpoint.py --dataset "$DATA" --out-dir runs/checkpoint_smoke
+```
+
+공식 U-Net의 임의 가중치로 저장·복원과 추론 연결을 확인하는 명령이다. 이번 검증에서 파라미터는 65,878,279개였고, K=4의 실제 NFE는 4, K=1은 1이었다. 반환 행동은 `(8, 7)`이며 같은 seed의 반복 출력과 공식 loader 출력이 정확히 일치했다. 결과 JSON은 `kind=random_initialization_smoke`로 구분한다.
 
 ### 결과 읽기
 

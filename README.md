@@ -4,7 +4,7 @@ Can 태스크에서 Diffusion과 Flow Matching의 생성 횟수, 실행 길이, 
 
 공식 robomimic을 기반으로 Flow Matching과 공통 평가 코드를 추가한다. 최근 연구에서 관찰한 적은 단계 생성의 효과가 작은 state 기반 정책에서도 나타나는지 살펴보는 수업 프로젝트다.
 
-### 시작하기
+### 설치
 
 ```bash
 git clone --recurse-submodules https://github.com/JaeyeonE/policy-sampling-study.git
@@ -13,16 +13,87 @@ cd policy-sampling-study
 
 이미 clone했다면 `git submodule update --init --recursive`로 기반 코드를 받는다.
 
-### 구성
+GPU 서버에서는 Python 3.11 기반의 별도 환경을 만든다. 설치 명령과 검증 상태는 [실행 안내](docs/implementation.md#서버-설치)에 정리했다. 설치 후에는 다음과 같이 시작한다.
+
+```bash
+source .venv/bin/activate
+mkdir -p runs videos checkpoints
+python -m unittest discover -s tests -v
+```
+
+### 파일 구조
+
+```text
+policy-sampling-study/
+├── policy_study/
+│   ├── contracts.py       # 관측·행동·모델 전달 규격
+│   ├── adapters.py        # checkpoint를 공통 정책 인터페이스로 연결
+│   ├── rollout.py         # 초기 장면·로봇 실행·영상·episode 기록
+│   ├── metrics.py         # 학습 seed별 집계와 같은 장면의 조건 비교
+│   ├── experiments.py     # JSON 설정을 평가 명령으로 변환
+│   └── cli.py             # 데이터 확인·시연 재생·평가 명령
+├── configs/               # checkpoint·K·H·평가 장면 설정
+├── scripts/               # 설치·연결 검증·여러 조건 실행
+├── tests/                 # 인터페이스와 평가 로직 테스트
+├── figures/               # 논문 그림과 재생성 코드
+├── docs/                  # 설계·실행 방법·검증 상태
+├── vendor/robomimic/       # 공식 v0.5.0 submodule
+└── README.md
+```
+
+조건 변경은 `configs/`, 정책 추가는 `adapters.py` 또는 외부 plugin, 집계 방식 변경은 `metrics.py`에서 처리한다. simulator 실행은 `rollout.py`가 담당한다.
+
+### 첫 평가
+
+```bash
+CAN_DATASET=data/v1.5/can/ph/low_dim_v15.hdf5
+python -m policy_study.cli inspect --dataset "$CAN_DATASET" --out runs/dataset.json
+python -m policy_study.cli smoke --dataset "$CAN_DATASET" --video videos/demo.mp4 --out runs/smoke.json
+python -m policy_study.cli make-bank --dataset "$CAN_DATASET" --count 50 --seed 1001 --split validation --out runs/validation.json
+python -m policy_study.cli make-bank --dataset "$CAN_DATASET" --count 50 --seed 2001 --split test --exclude-bank runs/validation.json --out runs/test.json
+python -m policy_study.cli evaluate --checkpoint checkpoints/dp_seed0.pth --bank runs/test.json --sampler ddim --steps 4 --action-horizon 8 --out runs/dp_s0_k4_h8.jsonl
+```
+
+checkpoint 선택에는 validation 장면을 쓰고, 최종 평가에는 test 장면을 쓴다. Flow는 `evaluate`에 `--plugin module:factory`와 `--sampler euler`를 지정한다. 실제 모듈명과 checkpoint는 dvkim이 전달한다. [전달 규격](docs/implementation.md#dvkim이-전달할-것)
+
+### 여러 조건 실행
+
+`configs/can_eval.json`에서 checkpoint 경로와 Flow plugin을 실제 파일에 맞춘다. 기본 계획은 두 방법, 학습 seed 3개, K 6개, H=8의 **36개 조건**이다. 조건당 초기 장면이 50개면 1,800 episode다.
+
+```bash
+# 설정과 실행할 조건 확인
+python scripts/run_experiments.py --config configs/can_eval.json
+
+# 준비한 조건을 순서대로 평가
+python scripts/run_experiments.py --config configs/can_eval.json --execute
+```
+
+H 비교는 설정 파일을 복사해 K를 `[4, 16]`, H를 `[2]`로 바꾸고 별도 출력 경로를 사용한다. 기본 H=8 결과와 비교하면 추가 평가량은 600 episode다. Flow의 RK4 보조 비교에서는 `steps`가 적분 횟수이고 실제 모델 호출은 보통 그 네 배다. 모든 결과에는 실제 NFE를 기록한다. [실험 계획](docs/experiments.md)
+
+### 결과 확인
+
+```bash
+python -m policy_study.cli summarize runs/dp_s0_k4_h8.jsonl
+python -m policy_study.cli compare --a runs/dp_s0_k4_h8.jsonl --b runs/dp_s0_k100_h8.jsonl
+```
+
+각 평가의 JSONL에는 성공 여부, 실제 제어 횟수, NFE, 생성 시간을 저장한다. `.meta.json`에는 checkpoint·초기 장면 checksum, sampler 격자, 패키지 버전, 코드 상태를 저장한다. `--video-dir`은 비교 영상을, `--artifact-dir`은 행동과 simulator state를 저장한다.
+
+생성 시간 비교는 영상을 끄고 warmup 후 측정한다. 오류가 있는 조건은 `incomplete`로 표시하며, 학습 seed별 결과를 구분한다. 현재 DDIM의 작은 K 설정은 본평가 전에 시간 격자를 확정해야 한다. [검증 상태와 해석 기준](docs/implementation.md)
+
+### 문서
 
 | 경로 | 내용 |
 | --- | --- |
-| `vendor/robomimic` | v0.5.0으로 고정한 공식 코드 |
-| `policy_study` | 공통 정책 연결·초기 상태·rollout·결과 집계 |
-| `scripts/setup_env.sh` | GPU 서버의 독립 환경 설치 |
 | [docs/setup.md](docs/setup.md) | 환경·데이터·구현 연결 |
 | [docs/implementation.md](docs/implementation.md) | 실행 명령·모델 전달 규격·검증 상태 |
 | [docs/experiments.md](docs/experiments.md) | 비교 조건·지표·평가 기준 |
+| [configs/README.md](configs/README.md) | JSON 설정·H 비교·동일 NFE의 RK4 비교 |
+| [figures/README.md](figures/README.md) | Figure 1–3, 캡션·기호·재생성 방법 |
+
+### 검증 상태
+
+로컬과 GPU 서버에서 44개 테스트를 통과했다. Can 시연 118 step을 새 환경에서 두 번 재생해 모두 성공했고, 반복 사이 state·관측 차이는 0이었다. validation/test 초기 장면은 각각 50개이며 서로 겹치지 않는다. 임의 초기 가중치로 공식 Diffusion checkpoint 저장·복원과 NFE 계측도 확인했다. 학습된 정책의 성공률은 dvkim의 checkpoint로 본평가할 때 수집한다. [검증 내용과 원본 시연 경로 차이](docs/implementation.md#검증-상태)
 
 ### 역할
 
