@@ -11,6 +11,7 @@ __pycache__/
 /checkpoints/
 /runs/
 /outputs/
+/logs/
 /videos/
 *.hdf5
 *.h5

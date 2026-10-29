@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "policy-study"
+version = "0.1.0"
+description = "Common Can evaluation boundary for Diffusion and Flow checkpoints"
+requires-python = ">=3.10,<3.12"
+# Simulator/torch stack is installed by scripts/setup_env.sh (torch wheel is user-selected).
+dependencies = ["numpy<2"]
+
+[project.optional-dependencies]
+sim = ["h5py", "imageio", "imageio-ffmpeg"]
+
+[project.scripts]
+policy-study = "policy_study.cli:main"
+
+[tool.setuptools]
+packages = ["policy_study"]

@@ -1,0 +1,91 @@
+# Can 평가 실행 안내
+
+jyheo는 dvkim의 checkpoint를 같은 초기 장면에서 실행하고 성공률·행동 생성 시간·모델 호출 수·영상을 비교한다.
+
+### 검증 상태
+
+| 항목 | 상태 |
+| --- | --- |
+| CPU 평가 로직 | 33개 테스트 통과: 관측 history, 행동 순서, 종료 조건, 오류 처리, NFE, paired 비교 |
+| Diffusion queue와 forward hook | CPU의 작은 Torch network로 호출 횟수·inference mode 확인 |
+| 서버 설치·Can 재생·영상·학습 checkpoint | 서버 연결 후 통합 검증 필요. 현재 SSH timeout, 패키지·데이터 다운로드 DNS 오류 |
+
+검증 명령: `/Users/jaeyeon/env/bin/python -m unittest discover -s tests -v`. 실제 Can의 성공률은 학습 checkpoint 평가 결과로 계산한다.
+
+### dvkim이 전달할 것
+
+| 산출물 | 필요한 내용 |
+| --- | --- |
+| 데이터 정보 | dataset SHA-256, train/valid demo 목록 또는 HDF5 mask |
+| Diffusion checkpoint | 공식 robomimic checkpoint, 학습 config, training seed, `shape_metadata`, `env_metadata`, 관측·행동 정규화 통계 |
+| Flow checkpoint와 adapter | 모델 가중치, 같은 metadata, `module:factory` 진입점, sampler 이름, 시간 격자 |
+| 공통 설정 | 관측 2, 예측 16, `frame_stack=2`, `seq_length=16`, 동일 행동 표현과 정규화 |
+
+**전달 순서:** dvkim이 작은 checkpoint와 config를 먼저 전달한다. jyheo가 입력·출력과 짧은 rollout을 확인한다. 이어 최종 checkpoint를 받아 같은 장면에서 K와 H를 바꿔 평가한다.
+
+### Flow adapter 규격
+
+```python
+factory(checkpoint, device, sampler, steps, action_horizon) -> adapter
+adapter.reset(seed)
+adapter.predict(history) -> policy_study.contracts.Prediction
+```
+
+- `history`: 관측 key별 `(2, D)` NumPy 배열. 첫 시점에는 첫 관측을 반복한다.
+- `Prediction.actions`: 환경 명령으로 변환한 `(H, action_dim)` 배열. 예측 16개 중 **index 1부터 H개**를 반환한다. 정규화 해제와 rotation 변환까지 adapter가 처리한다.
+- `Prediction.nfe`: 실제 velocity network 호출 수. Euler는 보통 K, RK4는 보통 4K다.
+- `Prediction.latency_s`: device 동기화 후 측정한 전체 생성 시간. 관측 처리·sampling·행동 변환을 포함한다.
+- adapter 필드: `obs_keys`, `action_dim`, `obs_horizon=2`, `prediction_horizon=16`, `action_horizon=H`, `metadata`.
+- metadata 필수 항목: `train_seed`, `env_metadata`. sampler grid, dtype, 정규화 방식도 함께 기록한다.
+- 같은 `reset(seed)`와 입력은 같은 출력을 만들어야 한다. Flow의 시간 입력은 float Tensor다.
+
+### Diffusion 연결 방식
+
+공식 `RolloutPolicy`가 관측 정규화와 행동 역변환을 처리한다. 내부 queue에서 H개를 꺼내 공통 평가기에 넘긴다. 첫 호출에서만 모델을 실행하며, 실제 사용한 EMA network의 forward hook으로 NFE를 센다.
+
+DDIM은 학습 때의 noise schedule을 복사해 만든다. K와 H는 checkpoint의 사본에 적용한다. 평가 결과에는 **실제 timestep 배열과 첫 timestep**을 저장한다.
+
+**K=1 해석:** diffusers 0.11.1의 기본 spacing과 `steps_offset=0`에서는 timestep이 `[0]`이다. 적은 계산량뿐 아니라 시작 noise level도 바뀌므로 본평가 전에 dvkim과 시간 격자를 확정한다. [공식 scheduler 코드](https://github.com/huggingface/diffusers/blob/v0.11.1/src/diffusers/schedulers/scheduling_ddim.py)
+
+### 서버 설치
+
+GPU 0에서 실행한다. 설치 스크립트는 별도 venv를 만들고 CUDA 계산, 라이브러리 import, 설치 버전 기록을 수행한다. 기반 Python은 3.11을 권장한다.
+
+```bash
+cd ~/policy-sampling-study
+TORCH_INDEX_URL=https://download.pytorch.org/whl/cu128 \
+TORCH_SPEC='torch==2.7.1 torchvision==0.22.1' \
+DOWNLOAD_DATASET=1 bash scripts/setup_env.sh
+source .venv/bin/activate
+mkdir -p runs videos
+```
+
+위 wheel 조합은 [PyTorch 공식 설치 목록](https://pytorch.org/get-started/previous-versions/#v271)과 [Blackwell 지원 안내](https://pytorch.org/blog/pytorch-2-7/)를 따른 설치 후보이며, 서버에서 CUDA 검증을 통과한 뒤 버전을 고정한다. Python 3.11이 없다면 먼저 별도 Conda 환경에 설치하고 활성화한다. 설치 결과는 `logs/setup_*.log`, `logs/freeze_*.txt`에 남는다.
+
+데이터 경로는 공식 vendor registry를 따른다. 기존 `amandlek/robomimic` 주소는 현재 [robomimic/robomimic_datasets](https://huggingface.co/datasets/robomimic/robomimic_datasets/tree/main/v1.5/can/ph)로 연결된다. 다운로드한 파일의 SHA-256으로 두 사람의 데이터를 맞춘다.
+
+### jyheo 실행 순서
+
+```bash
+DATA=data/v1.5/can/ph/low_dim_v15.hdf5
+python -m policy_study.cli inspect --dataset "$DATA" --out runs/dataset.json
+python -m policy_study.cli smoke --dataset "$DATA" --video videos/demo.mp4 --out runs/smoke.json
+python -m policy_study.cli make-bank --dataset "$DATA" --count 50 --seed 1001 --split validation --out runs/validation.json
+python -m policy_study.cli make-bank --dataset "$DATA" --count 50 --seed 2001 --split test --exclude-bank runs/validation.json --out runs/test.json
+python -m policy_study.cli evaluate --checkpoint checkpoints/dp_seed0.pth --bank runs/test.json --sampler ddim --steps 4 --action-horizon 8 --out runs/dp_s0_k4_h8.jsonl
+python -m policy_study.cli evaluate --plugin flow_pkg.adapter:factory --checkpoint checkpoints/flow_seed0.pth --bank runs/test.json --sampler euler --steps 4 --action-horizon 8 --out runs/flow_s0_k4_h8.jsonl
+python -m policy_study.cli summarize runs/dp_s0_k4_h8.jsonl runs/flow_s0_k4_h8.jsonl
+python -m policy_study.cli compare --a runs/dp_s0_k4_h8.jsonl --b runs/flow_s0_k4_h8.jsonl
+```
+
+`flow_pkg.adapter:factory`는 dvkim이 전달한 실제 모듈명으로 바꾼다. checkpoint 선택에는 validation 장면을 쓰고 최종 수치에는 test 장면을 쓴다.
+
+### 결과 읽기
+
+- **smoke:** 같은 demo를 fresh environment 두 개에서 재생한다. state·관측 오차, 공식 task 성공 판정, 두 카메라 영상을 기록한다.
+- **episode JSONL:** 초기 상태 ID, 학습·추론 seed, 성공 여부, `control_steps`(환경 실행 횟수), `steps`(sampler K), NFE, 생성 시간, 종료 사유를 저장한다.
+- **`.meta.json`:** checkpoint·bank checksum, 설정, sampler grid, 패키지 버전과 코드 상태를 저장한다.
+- **영상:** `--video-dir`로 agentview와 robot0_eye_in_hand를 같은 physics step에서 촬영한다. 시간 비교는 영상 없이 warmup 후 실행한 기록을 쓴다.
+- **성공률:** 정상 실행한 episode가 분모다. 실행 오류나 저장 오류가 있으면 조건을 `incomplete`로 표시한다. 원인을 고친 뒤 새 파일로 다시 수집한다.
+- **비교:** 학습 seed별 결과를 먼저 확인한다. `compare`의 구간은 한 학습 seed에서 장면에 따른 불확실성을 나타낸다. 같은 결과만 나온 작은 표본으로 성능 동등성을 확정할 수는 없다.
+- **실패 분석:** 영상과 `--artifact-dir`의 행동·state 기록을 함께 보고 집기·운반·배치·시간 초과를 분류한다.

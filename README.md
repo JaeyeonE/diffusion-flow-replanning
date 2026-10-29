@@ -18,7 +18,10 @@ cd policy-sampling-study
 | 경로 | 내용 |
 | --- | --- |
 | `vendor/robomimic` | v0.5.0으로 고정한 공식 코드 |
+| `policy_study` | 공통 정책 연결·초기 상태·rollout·결과 집계 |
+| `scripts/setup_env.sh` | GPU 서버의 독립 환경 설치 |
 | [docs/setup.md](docs/setup.md) | 환경·데이터·구현 연결 |
+| [docs/implementation.md](docs/implementation.md) | 실행 명령·모델 전달 규격·검증 상태 |
 | [docs/experiments.md](docs/experiments.md) | 비교 조건·지표·평가 기준 |
 
 ### 역할
