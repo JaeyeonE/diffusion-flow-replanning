@@ -88,11 +88,11 @@ checkpoints/can/{method}_seed0/     # method: diffusion | flow
 └── example_output.npz
 ```
 
-seed 0의 짧은 학습 결과를 먼저 전달한다. 연결 확인 후 seed 0·1·2를 각각 200,000 update까지 학습하고 최종 EMA를 같은 구조로 전달한다. 본평가 설정의 checkpoint 경로는 jyheo가 이 위치에 맞춘다.
+seed 0의 짧은 학습 결과를 먼저 전달한다. 연결 확인 후 seed 0·1·2를 각각 200,000 update까지 학습하고 최종 EMA를 같은 구조로 `checkpoints/can/full_train/{method}_seed{N}/`에 전달한다. 짧은 학습 결과는 덮어쓰지 않는다. 본평가 설정의 checkpoint 경로는 jyheo가 이 위치에 맞춘다.
 
 ### 학습과 전달 파일 생성
 
-update 수는 `--num-epochs × --epoch-every-n-steps`다. 짧은 학습은 20 × 100 = 2,000 update, 최종 학습은 2,000 × 100 = 200,000 update다. Flow는 `policy_models/flow_algo.py`가 robomimic에 `flow_policy`로 등록한다.
+update 수는 `--num-epochs × --epoch-every-n-steps`다. 짧은 학습은 20 × 100 = 2,000 update, 최종 학습은 200 × 1,000 = 200,000 update다. robomimic이 epoch마다 1GB `last.pth`를 저장하므로 최종 학습은 epoch을 크게 잡는다. cosine LR schedule 길이는 총 update 수로 같다. Flow는 `policy_models/flow_algo.py`가 robomimic에 `flow_policy`로 등록한다.
 
 ```bash
 python scripts/train_policy.py --method flow --dataset data/v1.5/can/ph/low_dim_v15.hdf5 \
