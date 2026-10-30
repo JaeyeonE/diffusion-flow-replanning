@@ -1,4 +1,4 @@
-# Policy Sampling Study
+# Diffusion and Flow: Sampling Budgets and Replanning
 
 Can 태스크에서 Diffusion과 Flow Matching의 생성 횟수, 실행 길이, 성공률을 비교한다.
 
@@ -7,8 +7,8 @@ Can 태스크에서 Diffusion과 Flow Matching의 생성 횟수, 실행 길이, 
 ### 설치
 
 ```bash
-git clone --recurse-submodules https://github.com/JaeyeonE/policy-sampling-study.git
-cd policy-sampling-study
+git clone --recurse-submodules https://github.com/JaeyeonE/diffusion-flow-replanning.git
+cd diffusion-flow-replanning
 ```
 
 이미 clone했다면 `git submodule update --init --recursive`로 기반 코드를 받는다.
@@ -24,7 +24,7 @@ python -m unittest discover -s tests -v
 ### 파일 구조
 
 ```text
-policy-sampling-study/
+diffusion-flow-replanning/
 ├── policy_study/
 │   ├── contracts.py       # 관측·행동·모델 전달 규격
 │   ├── adapters.py        # checkpoint를 공통 정책 인터페이스로 연결
@@ -36,6 +36,7 @@ policy-sampling-study/
 ├── scripts/               # 설치·연결 검증·여러 조건 실행
 ├── tests/                 # 인터페이스와 평가 로직 테스트
 ├── figures/               # 논문 그림과 재생성 코드
+├── report/proposal/       # 개인 제안서와 참고문헌
 ├── docs/                  # 설계·실행 방법·검증 상태
 ├── vendor/robomimic/       # 공식 v0.5.0 submodule
 └── README.md
@@ -90,6 +91,7 @@ python -m policy_study.cli compare --a runs/dp_s0_k4_h8.jsonl --b runs/dp_s0_k10
 | [docs/experiments.md](docs/experiments.md) | 비교 조건·지표·평가 기준 |
 | [configs/README.md](configs/README.md) | JSON 설정·H 비교·동일 NFE의 RK4 비교 |
 | [figures/README.md](figures/README.md) | Figure 1–3, 캡션·기호·재생성 방법 |
+| [report/proposal/README.md](report/proposal/README.md) | 개인 제안서·LaTeX 원문·Overleaf ZIP |
 
 ### 검증 상태
 
