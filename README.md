@@ -1,4 +1,4 @@
-# Policy Sampling Study
+# Diffusion and Flow: Sampling Budgets and Replanning
 
 Can 태스크에서 Diffusion과 Flow Matching의 생성 횟수, 실행 길이, 성공률을 비교한다.
 
@@ -7,8 +7,8 @@ Can 태스크에서 Diffusion과 Flow Matching의 생성 횟수, 실행 길이, 
 ### 시작하기
 
 ```bash
-git clone --recurse-submodules https://github.com/JaeyeonE/policy-sampling-study.git
-cd policy-sampling-study
+git clone --recurse-submodules https://github.com/JaeyeonE/diffusion-flow-replanning.git
+cd diffusion-flow-replanning
 ```
 
 이미 clone했다면 `git submodule update --init --recursive`로 기반 코드를 받는다.
