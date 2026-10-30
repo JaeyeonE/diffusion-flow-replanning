@@ -102,6 +102,7 @@ class TestExperimentPlans(unittest.TestCase):
                 path.unlink()
 
     def test_placeholder_and_noncallable_plugin_rejected(self):
+        self.config["models"][3]["plugin"] = "REPLACE_WITH_FLOW_MODULE:factory"
         plan = self.plan()
         self.inputs(plan)
         with self.assertRaisesRegex(ValueError, "placeholder"):

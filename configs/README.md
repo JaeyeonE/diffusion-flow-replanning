@@ -16,21 +16,21 @@ python scripts/run_experiments.py --config configs/can_eval.json --execute
 | `output_dir` | 새 결과 디렉터리 |
 | `sampler_steps` | 생성 단계 K. 기본 1·4·8·16·50·100 |
 | `action_horizons` | 새 관측 전 실행할 행동 수 H. 기본 8 |
-| `models` | 모델 이름, 방법, sampler, 학습 seed, checkpoint, Flow plugin |
+| `models` | 모델 이름, 방법, sampler, 학습 seed, checkpoint, adapter plugin |
 | `horizon` | episode의 최대 제어 step 수 |
 | `base_seed` | 장면별 생성 noise seed의 시작값 |
-| `warmup_calls` | 시간 측정 전 예열 호출 수 |
+| `warmup_calls` | 시간 측정 전 warmup 횟수. 기본 10 |
 
 `bank`, `checkpoint`, `output_dir`는 모두 `root` 기준이다. 설정 파일을 복사해 다른 위치에 두면 `root`도 맞춘다. 결과 파일 이름에는 모델 이름·학습 seed·K·H가 들어간다.
 
 ### 실행 준비
 
 - checkpoint 기본 경로는 handoff 구조와 같은 `checkpoints/can/{method}_seed{N}/checkpoint.pth`다. dvkim이 전달한 위치가 다르면 실제 파일에 맞춘다.
-- Flow의 `REPLACE_WITH_FLOW_MODULE:factory`를 실제 adapter 진입점으로 바꾼다. adapter 규격은 [실행 안내](../docs/implementation.md)를 따른다.
+- 두 방법 모두 `policy_study.handoff`의 factory로 연결한다. Diffusion은 timestep 99에서 시작하고 Flow는 Euler를 사용한다. [실행 안내](../docs/implementation.md)
 - 같은 초기 장면 bank를 두 방법에 적용한다. 기존 결과가 있으면 새 `output_dir`를 지정한다.
 
 ### 추가 비교
 
 H 비교는 설정을 복사하고 `sampler_steps`를 `[4, 16]`, `action_horizons`를 `[2]`로 바꾼다. 기본 H=8 결과와 함께 분석한다.
 
-RK4 비교는 Flow 모델 3개만 두고 `sampler`를 `rk4`, `sampler_steps`를 `[1, 2, 4]`로 설정한다. 각각 NFE 4·8·16에 해당하므로 Euler의 K 4·8·16과 비교한다. 실제 NFE는 adapter가 센 값을 사용한다. H=8과 평가 bank는 같다.
+RK4 비교는 Flow adapter에 RK4를 구현한 뒤 진행한다. Flow 모델 3개만 두고 `sampler`를 `rk4`, `sampler_steps`를 `[1, 2, 4]`로 설정한다. 각각 NFE 4·8·16에 해당하므로 Euler의 K 4·8·16과 비교한다. 실제 NFE는 adapter가 센 값을 사용한다. H=8과 평가 bank는 같다.

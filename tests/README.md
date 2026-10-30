@@ -8,6 +8,7 @@ python -m unittest discover -s tests -v
 
 | 파일 | 확인 내용 |
 | --- | --- |
+| `test_handoff.py` | EMA 로딩, 행동 선택·역변환, reset 재현, 실제 NFE와 sampler 시간 입력 |
 | `test_evaluation.py` | 가짜 환경과 adapter로 관측 history, action 정렬, NFE, episode 기록 확인 |
 | `test_boundaries.py` | plugin 출력 검사, simulator 오류, 영상 저장 오류, Diffusion queue와 NFE 계측 |
 | `test_metrics_review.py` | 조건 혼합 방지, 학습 seed 분리, paired bootstrap 해석 |

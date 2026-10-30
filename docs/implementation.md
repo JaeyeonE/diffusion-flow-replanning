@@ -6,7 +6,9 @@ jyheo는 dvkim의 checkpoint를 같은 초기 장면에서 실행하고 성공�
 
 | 항목 | 상태 |
 | --- | --- |
-| 평가 로직·실험 설정 | Mac과 서버에서 44개 테스트 통과 |
+| 평가 로직·실험 설정 | 초기 평가 도구는 Mac과 서버에서 44개 테스트 통과 |
+| 공통 handoff adapter | aga01에서 전체 66개 테스트 통과. 실제 seed 0 checkpoint의 K별 NFE·reset 재현 확인 |
+| 전달 예시 재현 | Diffusion·Flow의 K=4 출력 모두 최대 오차 0 |
 | 서버 환경 | Python 3.11.15, torch 2.7.1+cu128, MuJoCo 3.2.7, robosuite 1.5.1, robomimic 0.5.0 |
 | Can 데이터 | 200 demos, 23,207 transitions, train 180 / valid 20, 분할 겹침 0 |
 | 시연 재생 | 118 step 전체를 두 번 재생. 두 실행 모두 task success, 실행 사이 state·관측 최대 오차 0 |
@@ -39,7 +41,7 @@ jyheo는 dvkim의 checkpoint를 같은 초기 장면에서 실행하고 성공�
 
 ### Flow adapter 규격
 
-jyheo가 `policy_models.flow`의 함수를 호출하는 adapter를 작성한다.
+`policy_study.handoff:flow_factory`가 `policy_models.flow`의 함수를 공통 평가기에 연결한다.
 
 ```python
 factory(checkpoint, device, sampler, steps, action_horizon) -> adapter
@@ -55,13 +57,27 @@ adapter.predict(history) -> policy_study.contracts.Prediction
 - metadata 필수 항목: `train_seed`, `env_metadata`. sampler grid, dtype, normalization 방식도 함께 기록한다.
 - 같은 `reset(seed)`와 입력은 같은 출력을 만들어야 한다. Flow의 시간 입력은 float Tensor다.
 
-### Diffusion 연결 방식
+### 공통 handoff adapter
+
+`policy_study/handoff.py`가 위 규격을 구현한다. `--plugin policy_study.handoff:diffusion_factory`(sampler `ddim`) 또는 `policy_study.handoff:flow_factory`(sampler `euler`)로 쓴다. 두 factory 모두 dvkim의 `load_policy`·`generate_actions`를 수정 없이 호출한다.
+
+- 입력: raw 관측 `(2, D)`를 float32 `(1, 2, D)`로 바꾼다. `initial_noise` `(1, 16, 7)`은 `reset(seed)`로 seed를 정한 adapter 전용 `torch.Generator(device)`에서 뽑는다. 같은 seed는 같은 호출 순서의 출력을 재현한다.
+- 출력: normalized `(1, 16, 7)`의 shape·dtype·유한값·`[-1, 1]`을 검사한다. index 1부터 H개를 checkpoint의 `action_normalization_stats["actions"]`로 `raw = normalized * scale + offset` 변환한다.
+- EMA: `load_policy` 결과가 `ckpt["model"]["ema"]`와 같은지 확인하고 eval mode와 `inference_mode`로 실행한다.
+- NFE: 실제 `noise_pred_net` forward hook으로 센다. 호출 수가 K와 다르거나 network 시간 입력이 기록한 grid와 다르면 오류를 낸다.
+- latency: device 동기화 후 관측 변환·noise·생성·행동 변환을 포함해 잰다.
+- metadata: checkpoint SHA-256, `env_metadata`, `train_seed`, method, sampler, K, H, EMA, device, dtype, normalization 값. Diffusion은 `diffusion.ddim_edges`의 `sampler_grid`·`start_timestep`(99)·`timestep_edges`, Flow는 u grid·`time_scale`(99)·`time_inputs`를 저장한다.
+- 지원 범위: Can(`PickPlaceCan`) low_dim raw 관측, 단일 `actions` key의 7차원 axis-angle 행동, action normalization `null`(identity stats) 또는 `min_max`. To=2, Tp=16, H=1~15. Diffusion은 epsilon prediction, T=100, K=1~100을 사용한다.
+
+seed 0의 2,000 update checkpoint는 action normalization이 `null`이며 scale=1, offset=0이다. 연결 검증은 이 설정을 따른다. 본학습은 공통 설정의 `min_max`를 적용한 뒤 시작한다.
+
+### 기존 DiffusionAdapter
 
 공식 `RolloutPolicy`가 관측 normalization와 행동 역변환을 처리한다. 내부 queue에서 H개를 꺼내 공통 평가기에 넘긴다. 첫 호출에서만 모델을 실행하며, 실제 사용한 EMA network의 forward hook으로 NFE를 센다.
 
 DDIM은 학습 때의 noise schedule을 복사해 만든다. K와 H는 checkpoint의 사본에 적용한다. 평가 결과에는 **실제 timestep 배열과 첫 timestep**을 저장한다.
 
-**K=1 해석:** diffusers 0.11.1의 기본 spacing과 `steps_offset=0`에서는 timestep이 `[0]`이다. 본평가는 모든 K에서 timestep 99로 시작하도록 정했다. jyheo가 실제 다음 timestep을 참조하는 scheduler로 연결한다. [sampling 설정](https://app.notion.com/p/409d0a6df1db816a859fc957a95e3863) [공식 scheduler 코드](https://github.com/huggingface/diffusers/blob/v0.11.1/src/diffusers/schedulers/scheduling_ddim.py)
+**K=1 해석:** diffusers 0.11.1의 기본 spacing과 `steps_offset=0`에서는 timestep이 `[0]`이다. 본평가는 모든 K에서 timestep 99로 시작하도록 정했다. 공통 handoff adapter는 `policy_models.diffusion.ddim_edges`의 실제 다음 timestep을 참조한다. [sampling 설정](https://app.notion.com/p/409d0a6df1db816a859fc957a95e3863) [공식 scheduler 코드](https://github.com/huggingface/diffusers/blob/v0.11.1/src/diffusers/schedulers/scheduling_ddim.py)
 
 ### 서버 설치
 
@@ -90,13 +106,13 @@ python -m policy_study.cli inspect --dataset "$DATA" --out runs/dataset.json
 python -m policy_study.cli smoke --dataset "$DATA" --video videos/demo.mp4 --out runs/smoke.json
 python -m policy_study.cli make-bank --dataset "$DATA" --count 50 --seed 1001 --split validation --out runs/validation.json
 python -m policy_study.cli make-bank --dataset "$DATA" --count 50 --seed 2001 --split test --exclude-bank runs/validation.json --out runs/test.json
-python -m policy_study.cli evaluate --checkpoint checkpoints/can/diffusion_seed0/checkpoint.pth --bank runs/test.json --sampler ddim --steps 4 --action-horizon 8 --out runs/dp_s0_k4_h8.jsonl
-python -m policy_study.cli evaluate --plugin flow_pkg.adapter:factory --checkpoint checkpoints/can/flow_seed0/checkpoint.pth --bank runs/test.json --sampler euler --steps 4 --action-horizon 8 --out runs/flow_s0_k4_h8.jsonl
+python -m policy_study.cli evaluate --plugin policy_study.handoff:diffusion_factory --method diffusion --checkpoint checkpoints/can/diffusion_seed0/checkpoint.pth --bank runs/test.json --sampler ddim --steps 4 --action-horizon 8 --out runs/dp_s0_k4_h8.jsonl
+python -m policy_study.cli evaluate --plugin policy_study.handoff:flow_factory --method flow --checkpoint checkpoints/can/flow_seed0/checkpoint.pth --bank runs/test.json --sampler euler --steps 4 --action-horizon 8 --out runs/flow_s0_k4_h8.jsonl
 python -m policy_study.cli summarize runs/dp_s0_k4_h8.jsonl runs/flow_s0_k4_h8.jsonl
 python -m policy_study.cli compare --a runs/dp_s0_k4_h8.jsonl --b runs/flow_s0_k4_h8.jsonl
 ```
 
-`flow_pkg.adapter:factory`는 jyheo가 작성한 Flow adapter의 실제 모듈명으로 바꾼다. validation 장면으로 연결을 점검하고 최종 200,000 update의 EMA checkpoint를 test 장면에서 평가한다.
+plugin 없는 `evaluate`는 기존 `DiffusionAdapter`(공식 `RolloutPolicy`, diffusers scheduler grid)다. `policy_study.handoff` plugin은 `ddim_edges` grid로 Flow와 같은 경로를 쓴다. validation 장면으로 연결을 점검하고 최종 200,000 update의 EMA checkpoint를 test 장면에서 평가한다.
 
 ### checkpoint 연결 점검
 

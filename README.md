@@ -2,19 +2,19 @@
 
 robomimic Can 태스크에서 Diffusion과 Flow Matching policy의 sampling step K, action horizon H, 성공률을 비교하는 수업 프로젝트다. 공식 robomimic v0.5.0 위에 공통 평가 코드와 모델 handoff 규격을 둔다.
 
-현재 작업 브랜치는 `policy/model-handoff`다. 이 브랜치에서 모델 전달 파일을 준비하고, 검토 후 PR로 `main`에 합친다.
+모델 구현은 `policy/model-handoff`, 평가 연결은 `eval/handoff-validation` 브랜치에서 진행한다. 검토 후 PR로 합친다.
 
 ### 작업 시작
 
 | 담당 | 시작 문서 | 다음 할 일 |
 | --- | --- | --- |
-| dvkim | [정책 구현 전달 안내](docs/policy_inference.md#작업-시작) | `policy_models/`의 `load_policy`·`generate_actions` TODO 구현, Diffusion·Flow Matching 학습, K=4 예시와 checkpoint 전달 |
-| jyheo | [jyheo 실행 순서](docs/implementation.md#jyheo-실행-순서) | `policy_models.flow`를 감싸는 Flow adapter 작성, timestep 99에서 시작하는 DDIM scheduler 연결, Can 평가와 결과 분석 |
+| dvkim | [정책 구현 전달 안내](docs/policy_inference.md#작업-시작) | 공통 학습 설정 확인, Diffusion·Flow Matching 본학습, checkpoint 전달 |
+| jyheo | [jyheo 실행 순서](docs/implementation.md#jyheo-실행-순서) | 공통 handoff adapter로 Can 평가, K·H 비교와 결과 분석 |
 
 ### 설치
 
 ```bash
-git clone --branch policy/model-handoff --recurse-submodules https://github.com/JaeyeonE/diffusion-flow-replanning.git
+git clone --branch eval/handoff-validation --recurse-submodules https://github.com/JaeyeonE/diffusion-flow-replanning.git
 cd diffusion-flow-replanning
 ```
 
@@ -24,9 +24,9 @@ cd diffusion-flow-replanning
 
 | 폴더 | 역할 |
 | --- | --- |
-| [policy_models/](policy_models/README.md) | checkpoint loader와 action 생성 함수 (dvkim 구현) |
+| [policy_models/](policy_models/README.md) | Diffusion·Flow checkpoint loader와 action 생성 함수 |
 | [policy_study/](policy_study/README.md) | 공통 평가: 규격, adapter, rollout, 지표, CLI |
-| [configs/](configs/README.md) | 본평가 조건: checkpoint, K, H, Flow plugin |
+| [configs/](configs/README.md) | 본평가 조건: checkpoint, K, H, adapter plugin |
 | [scripts/](scripts/README.md) | 환경 설치, 예시 생성, checkpoint 연결 점검, 여러 조건 실행 |
 | [templates/](templates/README.md) | handoff 파일 템플릿 |
 | [tests/](tests/README.md) | 평가 로직과 인터페이스 단위 테스트 |

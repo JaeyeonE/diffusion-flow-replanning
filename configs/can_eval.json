@@ -5,15 +5,66 @@
   "device": "cuda:0",
   "horizon": 400,
   "base_seed": 0,
-  "warmup_calls": 3,
-  "sampler_steps": [1, 4, 8, 16, 50, 100],
-  "action_horizons": [8],
+  "warmup_calls": 10,
+  "sampler_steps": [
+    1,
+    4,
+    8,
+    16,
+    50,
+    100
+  ],
+  "action_horizons": [
+    8
+  ],
   "models": [
-    {"name": "diffusion_s0", "method": "diffusion", "sampler": "ddim", "train_seed": 0, "checkpoint": "checkpoints/can/diffusion_seed0/checkpoint.pth"},
-    {"name": "diffusion_s1", "method": "diffusion", "sampler": "ddim", "train_seed": 1, "checkpoint": "checkpoints/can/diffusion_seed1/checkpoint.pth"},
-    {"name": "diffusion_s2", "method": "diffusion", "sampler": "ddim", "train_seed": 2, "checkpoint": "checkpoints/can/diffusion_seed2/checkpoint.pth"},
-    {"name": "flow_s0", "method": "flow", "sampler": "euler", "train_seed": 0, "checkpoint": "checkpoints/can/flow_seed0/checkpoint.pth", "plugin": "REPLACE_WITH_FLOW_MODULE:factory"},
-    {"name": "flow_s1", "method": "flow", "sampler": "euler", "train_seed": 1, "checkpoint": "checkpoints/can/flow_seed1/checkpoint.pth", "plugin": "REPLACE_WITH_FLOW_MODULE:factory"},
-    {"name": "flow_s2", "method": "flow", "sampler": "euler", "train_seed": 2, "checkpoint": "checkpoints/can/flow_seed2/checkpoint.pth", "plugin": "REPLACE_WITH_FLOW_MODULE:factory"}
+    {
+      "name": "diffusion_s0",
+      "method": "diffusion",
+      "sampler": "ddim",
+      "train_seed": 0,
+      "checkpoint": "checkpoints/can/diffusion_seed0/checkpoint.pth",
+      "plugin": "policy_study.handoff:diffusion_factory"
+    },
+    {
+      "name": "diffusion_s1",
+      "method": "diffusion",
+      "sampler": "ddim",
+      "train_seed": 1,
+      "checkpoint": "checkpoints/can/diffusion_seed1/checkpoint.pth",
+      "plugin": "policy_study.handoff:diffusion_factory"
+    },
+    {
+      "name": "diffusion_s2",
+      "method": "diffusion",
+      "sampler": "ddim",
+      "train_seed": 2,
+      "checkpoint": "checkpoints/can/diffusion_seed2/checkpoint.pth",
+      "plugin": "policy_study.handoff:diffusion_factory"
+    },
+    {
+      "name": "flow_s0",
+      "method": "flow",
+      "sampler": "euler",
+      "train_seed": 0,
+      "checkpoint": "checkpoints/can/flow_seed0/checkpoint.pth",
+      "plugin": "policy_study.handoff:flow_factory"
+    },
+    {
+      "name": "flow_s1",
+      "method": "flow",
+      "sampler": "euler",
+      "train_seed": 1,
+      "checkpoint": "checkpoints/can/flow_seed1/checkpoint.pth",
+      "plugin": "policy_study.handoff:flow_factory"
+    },
+    {
+      "name": "flow_s2",
+      "method": "flow",
+      "sampler": "euler",
+      "train_seed": 2,
+      "checkpoint": "checkpoints/can/flow_seed2/checkpoint.pth",
+      "plugin": "policy_study.handoff:flow_factory"
+    }
   ]
 }
