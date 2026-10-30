@@ -142,7 +142,7 @@ python scripts/example_generate.py --method flow --checkpoint "$OUT/checkpoint.p
 
 ### 전달 전 확인
 
-- [ ] `checkpoint.pth`의 `ema`가 있고 `config`가 `config.json`과 같다.
-- [ ] `config.json`이 `templates/handoff/config.json`의 `fixed` 값과 맞는다.
-- [ ] `normalization.json`과 `metadata.json`의 `null`을 실제 값으로 채웠다.
+- [x] `checkpoint.pth`의 `ema`가 있고 `config`가 `config.json`과 같다.
+- [x] `config.json`이 `templates/handoff/config.json`의 `fixed` 값과 맞는다. seed 0 짧은 학습은 `gradient_updates`만 2,000으로 다르다.
+- [x] `normalization.json`과 `metadata.json`의 `null`을 실제 값으로 채웠다.
 - [x] 2단계와 3단계를 실제 checkpoint로 실행했고 3단계가 통과했다.
