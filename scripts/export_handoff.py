@@ -14,6 +14,8 @@ import shutil
 import subprocess
 import sys
 
+import numpy as np
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from policy_models import OBS_DIMS  # noqa: E402
@@ -54,21 +56,14 @@ def main(argv=None):
     config = json.loads(ckpt["config"])
     stats = ckpt["action_normalization_stats"]["actions"]
 
-    os.makedirs(a.out_dir, exist_ok=True)
-    dst = os.path.join(a.out_dir, "checkpoint.pth")
-    if not os.path.exists(dst):
-        shutil.copyfile(a.checkpoint, dst)
-    elif sha256_file(dst) != sha256_file(a.checkpoint):
-        raise SystemExit(f"error: {dst} exists and differs from {a.checkpoint}")
-    write_json(os.path.join(a.out_dir, "config.json"), config)
-    write_json(os.path.join(a.out_dir, "normalization.json"), {
+    normalization = {
         "hdf5_normalize_obs": config["train"]["hdf5_normalize_obs"],
-        "actions": {"scale": stats["scale"].tolist(), "offset": stats["offset"].tolist()},
-    })
-    write_json(os.path.join(a.out_dir, "metadata.json"), {
+        "actions": {k: np.asarray(stats[k], dtype=np.float32).tolist() for k in ("scale", "offset")},
+    }
+    metadata = {
         "method": a.method,
         "train_seed": config["train"]["seed"],
-        "checkpoint_sha256": sha256_file(dst),
+        "checkpoint_sha256": sha256_file(a.checkpoint),
         "global_step": ckpt["variable_state"]["epoch"] * config["experiment"]["epoch_every_n_steps"],
         "selected_by": a.selected_by,
         "dataset_sha256": sha256_file(a.dataset),
@@ -77,7 +72,18 @@ def main(argv=None):
         "torch_version": torch.__version__,
         "obs_keys": list(OBS_DIMS),
         "example": {"steps": 4, "sampler": SAMPLERS[a.method], "device": a.example_device, "dtype": "float32"},
-    })
+    }
+
+    # everything is computed before the first write, so a failure leaves no partial handoff
+    os.makedirs(a.out_dir, exist_ok=True)
+    dst = os.path.join(a.out_dir, "checkpoint.pth")
+    if not os.path.exists(dst):
+        shutil.copyfile(a.checkpoint, dst)
+    elif sha256_file(dst) != metadata["checkpoint_sha256"]:
+        raise SystemExit(f"error: {dst} exists and differs from {a.checkpoint}")
+    write_json(os.path.join(a.out_dir, "config.json"), config)
+    write_json(os.path.join(a.out_dir, "normalization.json"), normalization)
+    write_json(os.path.join(a.out_dir, "metadata.json"), metadata)
     print(f"wrote {a.out_dir}: checkpoint.pth config.json normalization.json metadata.json")
     return 0
 
