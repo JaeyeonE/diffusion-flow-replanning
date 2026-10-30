@@ -56,7 +56,7 @@ class Prediction:
 
 
 class PolicyAdapter(Protocol):
-    """Contract for Diffusion (built in) and Flow (dvkim plugin) adapters.
+    """Contract for Diffusion (built in) and Flow (jyheo plugin) adapters.
 
     Plugin entry point: ``module:factory`` with
     ``factory(checkpoint, device, sampler, steps, action_horizon) -> PolicyAdapter``.

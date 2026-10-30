@@ -8,7 +8,7 @@ robomimic은 submodule로 연결했다. 데이터 로더, Diffusion Policy, 환�
 - Tag: `v0.5.0`
 - Commit: `ae5799f0fae05c4559ee1f9645b0f77eb5251929`
 
-공통 평가 코드는 `policy_study`에 두고 Flow는 dvkim의 adapter로 연결한다. [실행 명령과 전달 규격](implementation.md)을 따른다. `vendor/robomimic`의 변경이 필요하면 먼저 patch를 공유하고 적용 방법을 남긴다. 두 사람이 같은 upstream commit을 사용하도록 submodule 버전을 유지한다.
+공통 평가 코드는 `policy_study`에 두고 Flow는 jyheo의 adapter로 연결한다. [실행 명령과 전달 규격](implementation.md)을 따른다. `vendor/robomimic`의 변경이 필요하면 먼저 patch를 공유하고 적용 방법을 남긴다. 두 사람이 같은 upstream commit을 사용하도록 submodule 버전을 유지한다.
 
 ### 라이브러리
 

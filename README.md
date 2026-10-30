@@ -4,6 +4,8 @@ Can 태스크에서 Diffusion과 Flow Matching의 생성 횟수, 실행 길이, 
 
 공식 robomimic을 기반으로 Flow Matching과 공통 평가 코드를 추가한다. 최근 연구에서 관찰한 적은 단계 생성의 효과가 작은 state 기반 정책에서도 나타나는지 살펴보는 수업 프로젝트다.
 
+> **dvkim 작업:** [정책 구현 전달 안내](docs/policy_inference.md). `policy_models/`의 `load_policy`·`generate_actions`를 채우고 `scripts/example_generate.py`로 K=4 예시 출력을 만들어 checkpoint와 함께 전달한다.
+
 ### 설치
 
 ```bash
@@ -32,8 +34,12 @@ diffusion-flow-replanning/
 │   ├── metrics.py         # 학습 seed별 집계와 같은 장면의 조건 비교
 │   ├── experiments.py     # JSON 설정을 평가 명령으로 변환
 │   └── cli.py             # 데이터 확인·시연 재생·평가 명령
+├── policy_models/         # dvkim이 채울 checkpoint loader와 행동 생성
+│   ├── diffusion.py       # EMA 로드, DDIM 생성
+│   └── flow.py            # EMA 로드, Euler 생성, 학습 loss
+├── templates/handoff/     # config·normalization·metadata 전달 템플릿
 ├── configs/               # checkpoint·K·H·평가 장면 설정
-├── scripts/               # 설치·연결 검증·여러 조건 실행
+├── scripts/               # 설치·연결 검증·여러 조건 실행·예시 생성(example_generate.py)
 ├── tests/                 # 인터페이스와 평가 로직 테스트
 ├── figures/               # 논문 그림과 재생성 코드
 ├── report/proposal/       # 개인 제안서와 참고문헌
@@ -55,7 +61,7 @@ python -m policy_study.cli make-bank --dataset "$CAN_DATASET" --count 50 --seed 
 python -m policy_study.cli evaluate --checkpoint checkpoints/dp_seed0.pth --bank runs/test.json --sampler ddim --steps 4 --action-horizon 8 --out runs/dp_s0_k4_h8.jsonl
 ```
 
-checkpoint 선택에는 validation 장면을 쓰고, 최종 평가에는 test 장면을 쓴다. Flow는 `evaluate`에 `--plugin module:factory`와 `--sampler euler`를 지정한다. 실제 모듈명과 checkpoint는 dvkim이 전달한다. [전달 규격](docs/implementation.md#dvkim이-전달할-것)
+validation 장면으로 연결을 점검하고, 최종 200,000 update의 EMA checkpoint를 test 장면에서 평가한다. Flow는 `evaluate`에 `--plugin module:factory`와 `--sampler euler`를 지정한다. adapter는 jyheo가 `policy_models.flow`를 감싸 작성하고, checkpoint는 dvkim이 전달한다. [전달 규격](docs/implementation.md#dvkim이-전달할-것)
 
 ### 여러 조건 실행
 
@@ -80,12 +86,13 @@ python -m policy_study.cli compare --a runs/dp_s0_k4_h8.jsonl --b runs/dp_s0_k10
 
 각 평가의 JSONL에는 성공 여부, 실제 제어 횟수, NFE, 생성 시간을 저장한다. `.meta.json`에는 checkpoint·초기 장면 checksum, sampler 격자, 패키지 버전, 코드 상태를 저장한다. `--video-dir`은 비교 영상을, `--artifact-dir`은 행동과 simulator state를 저장한다.
 
-생성 시간 비교는 영상을 끄고 warmup 후 측정한다. 오류가 있는 조건은 `incomplete`로 표시하며, 학습 seed별 결과를 구분한다. 현재 DDIM의 작은 K 설정은 본평가 전에 시간 격자를 확정해야 한다. [검증 상태와 해석 기준](docs/implementation.md)
+생성 시간 비교는 영상을 끄고 warmup 후 측정한다. 오류가 있는 조건은 `incomplete`로 표시하며, 학습 seed별 결과를 구분한다. DDIM은 모든 K에서 timestep 99로 시작하도록 정했고, jyheo가 scheduler에 반영한다. [검증 상태와 해석 기준](docs/implementation.md)
 
 ### 문서
 
 | 경로 | 내용 |
 | --- | --- |
+| [docs/policy_inference.md](docs/policy_inference.md) | dvkim 작업 순서·함수 규격·전달 파일 |
 | [docs/setup.md](docs/setup.md) | 환경·데이터·구현 연결 |
 | [docs/implementation.md](docs/implementation.md) | 실행 명령·모델 전달 규격·검증 상태 |
 | [docs/experiments.md](docs/experiments.md) | 비교 조건·지표·평가 기준 |
@@ -95,14 +102,16 @@ python -m policy_study.cli compare --a runs/dp_s0_k4_h8.jsonl --b runs/dp_s0_k10
 
 ### 검증 상태
 
+모델 전달 템플릿과 예제 CLI를 포함한 로컬 테스트 48개를 통과했다.
+
 로컬과 GPU 서버에서 44개 테스트를 통과했다. Can 시연 118 step을 새 환경에서 두 번 재생해 모두 성공했고, 반복 사이 state·관측 차이는 0이었다. validation/test 초기 장면은 각각 50개이며 서로 겹치지 않는다. 임의 초기 가중치로 공식 Diffusion checkpoint 저장·복원과 NFE 계측도 확인했다. 학습된 정책의 성공률은 dvkim의 checkpoint로 본평가할 때 수집한다. [검증 내용과 원본 시연 경로 차이](docs/implementation.md#검증-상태)
 
 ### 역할
 
 | 담당 | 범위 | 산출물 |
 | --- | --- | --- |
-| dvkim (`davinkim03`) | Diffusion·Flow 학습, sampler, 추론 시간 측정 | checkpoint 6개, 설정, 학습 곡선, 시간표 |
-| jyheo | Can 환경, rollout, 재계획 비교, 실패 분석 | episode 기록, 성공률 그래프, 비교 영상 |
+| dvkim (`davinkim03`) | Diffusion·Flow 학습, `policy_models` loader·행동 생성, Flow Euler sampler | checkpoint 6개와 handoff 파일, 학습 곡선 |
+| jyheo | 평가 adapter, DDIM scheduler 격자, Can 환경·rollout, 재계획 비교, 지표·실패 분석 | episode 기록, 성공률·시간 그래프, 비교 영상 |
 | 공동 | 데이터·학습량 확정, 결과 해석 | 재현 설정, 보고서 |
 
 ### 작업 방법

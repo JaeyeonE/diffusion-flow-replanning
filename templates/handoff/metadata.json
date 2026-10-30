@@ -1,0 +1,13 @@
+{
+  "method": null,
+  "train_seed": null,
+  "checkpoint_sha256": null,
+  "global_step": null,
+  "selected_by": null,
+  "dataset_sha256": null,
+  "code_commit": null,
+  "robomimic_commit": null,
+  "torch_version": null,
+  "obs_keys": ["object", "robot0_eef_pos", "robot0_eef_quat", "robot0_gripper_qpos"],
+  "example": {"steps": 4, "sampler": null, "device": null, "dtype": "float32"}
+}

@@ -1,0 +1,28 @@
+{
+  "fixed": {
+    "dataset": "robomimic Can PH low_dim v1.5",
+    "split": {"train": {"filter_key": "train", "demos": 180}, "valid": {"filter_key": "valid", "demos": 20}},
+    "obs_keys": {"object": 14, "robot0_eef_pos": 3, "robot0_eef_quat": 4, "robot0_gripper_qpos": 2},
+    "action_dim": 7,
+    "horizon": {"observation": 2, "prediction": 16, "action_default": 8},
+    "unet": {"down_dims": [256, 512, 1024], "diffusion_step_embed_dim": 256, "kernel_size": 5, "n_groups": 8},
+    "sequence": {"frame_stack": 2, "seq_length": 16},
+    "precision": "float32",
+    "batch_size": 100,
+    "gradient_updates": 200000,
+    "train_seeds": [0, 1, 2],
+    "optimizer": {"type": "adamw", "lr": 1e-4, "weight_decay": 1e-6, "betas": [0.9, 0.999], "eps": 1e-8},
+    "lr_schedule": {"type": "cosine", "warmup_steps": 500},
+    "ema": {"power": 0.75},
+    "sampler": {"diffusion": "ddim", "flow": "euler"},
+    "flow": {"path": "x_u = (1 - u) z + u a", "target": "a - z", "time_input": "99 * u, float tensor"}
+  },
+  "fill_in": {
+    "algo_name": null,
+    "train_seed": null,
+    "dataset_path": null,
+    "num_epochs": null,
+    "epoch_every_n_steps": null,
+    "diffusion_noise_schedule": null
+  }
+}

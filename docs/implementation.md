@@ -31,13 +31,15 @@ jyheo는 dvkim의 checkpoint를 같은 초기 장면에서 실행하고 성공�
 | 산출물 | 필요한 내용 |
 | --- | --- |
 | 데이터 정보 | dataset SHA-256, train/valid demo 목록 또는 HDF5 mask |
-| Diffusion checkpoint | 공식 robomimic checkpoint, 학습 config, training seed, `shape_metadata`, `env_metadata`, 관측·행동 정규화 통계 |
-| Flow checkpoint와 adapter | 모델 가중치, 같은 metadata, `module:factory` 진입점, sampler 이름, 시간 격자 |
-| 공통 설정 | 관측 2, 예측 16, `frame_stack=2`, `seq_length=16`, 동일 행동 표현과 정규화 |
+| Diffusion checkpoint | 공식 robomimic checkpoint, 학습 config, training seed, `shape_metadata`, `env_metadata`, 관측·행동 normalization 통계 |
+| Flow checkpoint와 생성 함수 | 모델 가중치, 같은 metadata, `policy_models/flow.py`의 `load_policy`·`generate_actions`(Euler) |
+| 공통 설정 | 관측 2, 예측 16, `frame_stack=2`, `seq_length=16`, 동일 행동 표현과 normalization |
 
-**전달 순서:** dvkim이 작은 checkpoint와 config를 먼저 전달한다. jyheo가 입력·출력과 짧은 rollout을 확인한다. 이어 최종 checkpoint를 받아 같은 장면에서 K와 H를 바꿔 평가한다.
+**전달 순서:** dvkim이 작은 checkpoint와 config, K=4 예시 입력·출력을 먼저 전달한다. jyheo가 입력·출력과 짧은 rollout을 확인한다. 이어 최종 checkpoint를 받아 같은 장면에서 K와 H를 바꿔 평가한다. 파일 목록과 함수 규격은 [정책 구현 전달 안내](policy_inference.md)에 있다.
 
 ### Flow adapter 규격
+
+jyheo가 `policy_models.flow`의 함수를 호출하는 adapter를 작성한다.
 
 ```python
 factory(checkpoint, device, sampler, steps, action_horizon) -> adapter
@@ -46,20 +48,20 @@ adapter.predict(history) -> policy_study.contracts.Prediction
 ```
 
 - `history`: 관측 key별 `(2, D)` NumPy 배열. 첫 시점에는 첫 관측을 반복한다.
-- `Prediction.actions`: 환경 명령으로 변환한 `(H, action_dim)` 배열. 예측 16개 중 **index 1부터 H개**를 반환한다. 정규화 해제와 rotation 변환까지 adapter가 처리한다.
+- `Prediction.actions`: 환경 명령으로 변환한 `(H, action_dim)` 배열. 예측 16개 중 **index 1부터 H개**를 반환한다. normalization 해제와 rotation 변환까지 adapter가 처리한다.
 - `Prediction.nfe`: 실제 velocity network 호출 수. Euler는 보통 K, RK4는 보통 4K다.
 - `Prediction.latency_s`: device 동기화 후 측정한 전체 생성 시간. 관측 처리·sampling·행동 변환을 포함한다.
 - adapter 필드: `obs_keys`, `action_dim`, `obs_horizon=2`, `prediction_horizon=16`, `action_horizon=H`, `metadata`.
-- metadata 필수 항목: `train_seed`, `env_metadata`. sampler grid, dtype, 정규화 방식도 함께 기록한다.
+- metadata 필수 항목: `train_seed`, `env_metadata`. sampler grid, dtype, normalization 방식도 함께 기록한다.
 - 같은 `reset(seed)`와 입력은 같은 출력을 만들어야 한다. Flow의 시간 입력은 float Tensor다.
 
 ### Diffusion 연결 방식
 
-공식 `RolloutPolicy`가 관측 정규화와 행동 역변환을 처리한다. 내부 queue에서 H개를 꺼내 공통 평가기에 넘긴다. 첫 호출에서만 모델을 실행하며, 실제 사용한 EMA network의 forward hook으로 NFE를 센다.
+공식 `RolloutPolicy`가 관측 normalization와 행동 역변환을 처리한다. 내부 queue에서 H개를 꺼내 공통 평가기에 넘긴다. 첫 호출에서만 모델을 실행하며, 실제 사용한 EMA network의 forward hook으로 NFE를 센다.
 
 DDIM은 학습 때의 noise schedule을 복사해 만든다. K와 H는 checkpoint의 사본에 적용한다. 평가 결과에는 **실제 timestep 배열과 첫 timestep**을 저장한다.
 
-**K=1 해석:** diffusers 0.11.1의 기본 spacing과 `steps_offset=0`에서는 timestep이 `[0]`이다. 적은 계산량뿐 아니라 시작 noise level도 바뀌므로 본평가 전에 dvkim과 시간 격자를 확정한다. [공식 scheduler 코드](https://github.com/huggingface/diffusers/blob/v0.11.1/src/diffusers/schedulers/scheduling_ddim.py)
+**K=1 해석:** diffusers 0.11.1의 기본 spacing과 `steps_offset=0`에서는 timestep이 `[0]`이다. 본평가는 모든 K에서 timestep 99로 시작하도록 정했다. jyheo가 실제 다음 timestep을 참조하는 scheduler로 연결한다. [sampling 설정](https://app.notion.com/p/409d0a6df1db816a859fc957a95e3863) [공식 scheduler 코드](https://github.com/huggingface/diffusers/blob/v0.11.1/src/diffusers/schedulers/scheduling_ddim.py)
 
 ### 서버 설치
 
@@ -94,7 +96,7 @@ python -m policy_study.cli summarize runs/dp_s0_k4_h8.jsonl runs/flow_s0_k4_h8.j
 python -m policy_study.cli compare --a runs/dp_s0_k4_h8.jsonl --b runs/flow_s0_k4_h8.jsonl
 ```
 
-`flow_pkg.adapter:factory`는 dvkim이 전달한 실제 모듈명으로 바꾼다. checkpoint 선택에는 validation 장면을 쓰고 최종 수치에는 test 장면을 쓴다.
+`flow_pkg.adapter:factory`는 jyheo가 작성한 Flow adapter의 실제 모듈명으로 바꾼다. validation 장면으로 연결을 점검하고 최종 200,000 update의 EMA checkpoint를 test 장면에서 평가한다.
 
 ### checkpoint 연결 점검
 
