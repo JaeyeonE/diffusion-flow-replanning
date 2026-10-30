@@ -61,7 +61,7 @@ class TestExperimentPlans(unittest.TestCase):
         plan = self.plan()
         self.assertEqual(plan.root, self.root.resolve())
         self.assertEqual(plan.bank, (self.root / "runs" / "test.json").resolve())
-        self.assertEqual(plan.runs[0].checkpoint, (self.root / "checkpoints" / "dp_seed0.pth").resolve())
+        self.assertEqual(plan.runs[0].checkpoint, (self.root / "checkpoints" / "can" / "diffusion_seed0" / "checkpoint.pth").resolve())
 
     def test_missing_input_blocks_all_subprocesses(self):
         self.diffusion_only()
@@ -78,7 +78,7 @@ class TestExperimentPlans(unittest.TestCase):
         plan.bank.parent.mkdir(parents=True)
         plan.bank.write_text("{}")
         first = plan.runs[0].checkpoint
-        first.parent.mkdir()
+        first.parent.mkdir(parents=True)
         first.write_bytes(b"fixture")
         with patch("policy_study.experiments.subprocess.run") as run:
             with self.assertRaises(FileNotFoundError):

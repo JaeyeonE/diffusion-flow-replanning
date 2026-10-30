@@ -1,0 +1,10 @@
+# scripts
+
+저장소 루트에서 실행한다.
+
+| 파일 | 역할 | 예시 |
+| --- | --- | --- |
+| `setup_env.sh` | Linux GPU 서버에 `.venv` 생성, 패키지 설치, 선택적으로 Can 데이터 다운로드, `logs/`에 기록 | [서버 설치](../docs/implementation.md#서버-설치) |
+| `example_generate.py` | `policy_models`로 고정 입력에서 K=4 action 생성, `--reference`로 재현 확인 | [실행 순서](../docs/policy_inference.md#실행-순서) |
+| `smoke_checkpoint.py` | 임의 초기 가중치의 공식 Diffusion checkpoint로 저장·복원과 추론 연결 점검 | [checkpoint 연결 점검](../docs/implementation.md#checkpoint-연결-점검) |
+| `run_experiments.py` | `configs/*.json`의 조건 목록 출력, `--execute`로 순서대로 평가 | [configs/README.md](../configs/README.md) |

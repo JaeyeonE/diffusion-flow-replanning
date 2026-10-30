@@ -1,0 +1,10 @@
+# docs
+
+| 문서 | 읽는 사람 | 내용 |
+| --- | --- | --- |
+| [policy_inference.md](policy_inference.md) | dvkim | 작업 브랜치, 함수 규격, checkpoint 요구사항, K=4 예시 생성 순서 |
+| [implementation.md](implementation.md) | jyheo | 검증 상태, 서버 설치, 평가 CLI 순서, Flow adapter 규격, 결과 읽기 |
+| [setup.md](setup.md) | 공동 | robomimic 버전, 패키지, 데이터, 구현 연결 |
+| [experiments.md](experiments.md) | 공동 | 비교 조건, 지표, 평가 기준 |
+
+handoff 파일 형식은 [templates/handoff/README.md](../templates/handoff/README.md), 실행 조건 설정은 [configs/README.md](../configs/README.md)에 있다.

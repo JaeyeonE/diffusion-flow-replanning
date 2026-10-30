@@ -25,7 +25,7 @@ python scripts/run_experiments.py --config configs/can_eval.json --execute
 
 ### 실행 준비
 
-- checkpoint 경로를 dvkim이 전달한 실제 파일로 바꾼다.
+- checkpoint 기본 경로는 handoff 구조와 같은 `checkpoints/can/{method}_seed{N}/checkpoint.pth`다. dvkim이 전달한 위치가 다르면 실제 파일에 맞춘다.
 - Flow의 `REPLACE_WITH_FLOW_MODULE:factory`를 실제 adapter 진입점으로 바꾼다. adapter 규격은 [실행 안내](../docs/implementation.md)를 따른다.
 - 같은 초기 장면 bank를 두 방법에 적용한다. 기존 결과가 있으면 새 `output_dir`를 지정한다.
 

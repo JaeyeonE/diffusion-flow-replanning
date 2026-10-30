@@ -90,8 +90,8 @@ python -m policy_study.cli inspect --dataset "$DATA" --out runs/dataset.json
 python -m policy_study.cli smoke --dataset "$DATA" --video videos/demo.mp4 --out runs/smoke.json
 python -m policy_study.cli make-bank --dataset "$DATA" --count 50 --seed 1001 --split validation --out runs/validation.json
 python -m policy_study.cli make-bank --dataset "$DATA" --count 50 --seed 2001 --split test --exclude-bank runs/validation.json --out runs/test.json
-python -m policy_study.cli evaluate --checkpoint checkpoints/dp_seed0.pth --bank runs/test.json --sampler ddim --steps 4 --action-horizon 8 --out runs/dp_s0_k4_h8.jsonl
-python -m policy_study.cli evaluate --plugin flow_pkg.adapter:factory --checkpoint checkpoints/flow_seed0.pth --bank runs/test.json --sampler euler --steps 4 --action-horizon 8 --out runs/flow_s0_k4_h8.jsonl
+python -m policy_study.cli evaluate --checkpoint checkpoints/can/diffusion_seed0/checkpoint.pth --bank runs/test.json --sampler ddim --steps 4 --action-horizon 8 --out runs/dp_s0_k4_h8.jsonl
+python -m policy_study.cli evaluate --plugin flow_pkg.adapter:factory --checkpoint checkpoints/can/flow_seed0/checkpoint.pth --bank runs/test.json --sampler euler --steps 4 --action-horizon 8 --out runs/flow_s0_k4_h8.jsonl
 python -m policy_study.cli summarize runs/dp_s0_k4_h8.jsonl runs/flow_s0_k4_h8.jsonl
 python -m policy_study.cli compare --a runs/dp_s0_k4_h8.jsonl --b runs/flow_s0_k4_h8.jsonl
 ```
