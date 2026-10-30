@@ -24,6 +24,7 @@ git switch -c policy/dvkim-can origin/policy/model-handoff
 | --- | --- |
 | `policy_models/diffusion.py` | `load_policy`, `generate_actions` (sampler `ddim`) |
 | `policy_models/flow.py` | `load_policy`, `generate_actions` (sampler `euler`), 필요하면 `compute_loss` |
+| `policy_models/flow_algo.py` | Flow 학습용 robomimic 알고리즘 `flow_policy` 등록 (추가) |
 | `templates/handoff/*.json` | 전달 디렉터리에 복사해 실제 값으로 채운다. [템플릿 설명](../templates/handoff/README.md) |
 
 `scripts/example_generate.py`로 입출력을 확인한다. 함수 규격 변경은 jyheo와 함께 맞춘다.
@@ -89,6 +90,19 @@ checkpoints/can/{method}_seed0/     # method: diffusion | flow
 
 seed 0의 짧은 학습 결과를 먼저 전달한다. 연결 확인 후 seed 0·1·2를 각각 200,000 update까지 학습하고 최종 EMA를 같은 구조로 전달한다. 본평가 설정의 checkpoint 경로는 jyheo가 이 위치에 맞춘다.
 
+### 학습과 전달 파일 생성
+
+update 수는 `--num-epochs × --epoch-every-n-steps`다. 짧은 학습은 20 × 100 = 2,000 update, 최종 학습은 2,000 × 100 = 200,000 update다. Flow는 `policy_models/flow_algo.py`가 robomimic에 `flow_policy`로 등록한다.
+
+```bash
+python scripts/train_policy.py --method flow --dataset data/v1.5/can/ph/low_dim_v15.hdf5 \
+  --seed 0 --num-epochs 20 --epoch-every-n-steps 100 --output-dir runs/train
+python scripts/export_handoff.py --method flow --checkpoint runs/train/flow_seed0/<time>/last.pth \
+  --dataset data/v1.5/can/ph/low_dim_v15.hdf5 --out-dir "$OUT" --selected-by "last epoch"
+```
+
+`export_handoff.py`는 `checkpoint.pth`, `config.json`, `normalization.json`, `metadata.json`을 만든다. `policy_models/`와 `scripts/`가 commit된 상태에서만 실행되며 그 commit을 `code_commit`에 기록한다.
+
 ### 실행 순서
 
 저장소 root에서 실행한다. 예시는 Flow이며 Diffusion은 `flow`를 `diffusion`으로 바꾼다.
@@ -131,4 +145,4 @@ python scripts/example_generate.py --method flow --checkpoint "$OUT/checkpoint.p
 - [ ] `checkpoint.pth`의 `ema`가 있고 `config`가 `config.json`과 같다.
 - [ ] `config.json`이 `templates/handoff/config.json`의 `fixed` 값과 맞는다.
 - [ ] `normalization.json`과 `metadata.json`의 `null`을 실제 값으로 채웠다.
-- [ ] 2단계와 3단계를 실제 checkpoint로 실행했고 3단계가 통과했다.
+- [x] 2단계와 3단계를 실제 checkpoint로 실행했고 3단계가 통과했다.
