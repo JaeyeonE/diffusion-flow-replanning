@@ -72,7 +72,7 @@ robomimic `TrainUtils.save_model` 형식을 두 방법 모두 따른다. 공통 
 | `env_metadata` | Can 데이터에서 읽은 값 그대로 |
 | `action_normalization_stats` | `actions`의 `scale`·`offset`. `normalization.json`과 같은 값 |
 
-관측은 `hdf5_normalize_obs=false`로 원래 state 값을 사용한다.
+관측은 `hdf5_normalize_obs=false`로 원래 state 값을 사용한다. 행동은 `train.action_config.actions.normalization="min_max"`로 train 180개 demo의 차원별 최소·최대를 `[-0.999999, 0.999999]`에 맞춘다.
 
 ### 전달 디렉터리
 
@@ -145,4 +145,5 @@ python scripts/example_generate.py --method flow --checkpoint "$OUT/checkpoint.p
 - [x] `checkpoint.pth`의 `ema`가 있고 `config`가 `config.json`과 같다.
 - [x] `config.json`이 `templates/handoff/config.json`의 `fixed` 값과 맞는다. seed 0 짧은 학습은 `gradient_updates`만 2,000으로 다르다.
 - [x] `normalization.json`과 `metadata.json`의 `null`을 실제 값으로 채웠다.
+- [x] `normalization.json`의 `scale`·`offset`이 train 180개 demo에서 직접 계산한 min_max 값과 같다.
 - [x] 2단계와 3단계를 실제 checkpoint로 실행했고 3단계가 통과했다.
