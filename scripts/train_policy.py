@@ -2,7 +2,8 @@
 
 Runs robomimic.scripts.train.train with the shared settings of
 templates/handoff/config.json: train/valid masks, frame_stack 2, seq_length 16,
-batch 100, raw observations. Gradient updates = num_epochs * epoch_every_n_steps.
+batch 100, raw observations, min_max action normalization from the train
+demos. Gradient updates = num_epochs * epoch_every_n_steps.
 Rollouts are off; robomimic writes models/../last.pth after every epoch.
 """
 import argparse

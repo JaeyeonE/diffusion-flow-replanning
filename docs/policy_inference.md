@@ -72,7 +72,7 @@ robomimic `TrainUtils.save_model` 형식을 두 방법 모두 따른다. 공통 
 | `env_metadata` | Can 데이터에서 읽은 값 그대로 |
 | `action_normalization_stats` | `actions`의 `scale`·`offset`. `normalization.json`과 같은 값 |
 
-관측은 `hdf5_normalize_obs=false`로 원래 state 값을 사용한다.
+관측은 `hdf5_normalize_obs=false`로 원래 state 값을 사용한다. 행동은 `train.action_config.actions.normalization="min_max"`로 train 180개 demo의 차원별 최소·최대를 `[-0.999999, 0.999999]`에 맞춘다.
 
 ### 전달 디렉터리
 
@@ -88,11 +88,11 @@ checkpoints/can/{method}_seed0/     # method: diffusion | flow
 └── example_output.npz
 ```
 
-seed 0의 짧은 학습 결과를 먼저 전달한다. 연결 확인 후 seed 0·1·2를 각각 200,000 update까지 학습하고 최종 EMA를 같은 구조로 전달한다. 본평가 설정의 checkpoint 경로는 jyheo가 이 위치에 맞춘다.
+seed 0의 짧은 학습 결과를 먼저 전달한다. 연결 확인 후 seed 0·1·2를 각각 200,000 update까지 학습하고 최종 EMA를 같은 구조로 `checkpoints/can/full_train/{method}_seed{N}/`에 전달한다. 짧은 학습 결과는 덮어쓰지 않는다. 본평가 설정의 checkpoint 경로는 jyheo가 이 위치에 맞춘다.
 
 ### 학습과 전달 파일 생성
 
-update 수는 `--num-epochs × --epoch-every-n-steps`다. 짧은 학습은 20 × 100 = 2,000 update, 최종 학습은 2,000 × 100 = 200,000 update다. Flow는 `policy_models/flow_algo.py`가 robomimic에 `flow_policy`로 등록한다.
+update 수는 `--num-epochs × --epoch-every-n-steps`다. 짧은 학습은 20 × 100 = 2,000 update, 최종 학습은 200 × 1,000 = 200,000 update다. robomimic이 epoch마다 1GB `last.pth`를 저장하므로 최종 학습은 epoch을 크게 잡는다. cosine LR schedule 길이는 총 update 수로 같다. Flow는 `policy_models/flow_algo.py`가 robomimic에 `flow_policy`로 등록한다.
 
 ```bash
 python scripts/train_policy.py --method flow --dataset data/v1.5/can/ph/low_dim_v15.hdf5 \
@@ -145,4 +145,5 @@ python scripts/example_generate.py --method flow --checkpoint "$OUT/checkpoint.p
 - [x] `checkpoint.pth`의 `ema`가 있고 `config`가 `config.json`과 같다.
 - [x] `config.json`이 `templates/handoff/config.json`의 `fixed` 값과 맞는다. seed 0 짧은 학습은 `gradient_updates`만 2,000으로 다르다.
 - [x] `normalization.json`과 `metadata.json`의 `null`을 실제 값으로 채웠다.
+- [x] `normalization.json`의 `scale`·`offset`이 train 180개 demo에서 직접 계산한 min_max 값과 같다.
 - [x] 2단계와 3단계를 실제 checkpoint로 실행했고 3단계가 통과했다.
