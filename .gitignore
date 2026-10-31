@@ -8,7 +8,13 @@ __pycache__/
 .ipynb_checkpoints/
 /data/
 /datasets/
-/checkpoints/
+/checkpoints/*
+!/checkpoints/square/
+!/checkpoints/lift/
+!/checkpoints/tool_hang/
+!/checkpoints/transport/
+/checkpoints/*/*/*
+!/checkpoints/*/*/README.md
 /runs/
 /outputs/
 /logs/

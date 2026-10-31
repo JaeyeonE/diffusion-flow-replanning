@@ -1,11 +1,11 @@
-"""Checkpoint loading and action generation for Diffusion and Flow (filled in by dvkim).
+"""Checkpoint loading and action generation for Diffusion and Flow (implemented by dvkim).
 
 Each method module exposes the same functions:
 
     load_policy(checkpoint, device) -> torch.nn.Module
     generate_actions(policy, observations, *, initial_noise, steps, sampler) -> torch.Tensor
 
-The output is the full normalized prediction (B, 16, 7). Selecting H actions,
+The output is the full normalized prediction (B, 16, action_dim). Selecting H actions,
 un-normalization and simulator control belong to the evaluation adapter.
 Torch is imported inside functions so scripts can show --help without it.
 See docs/policy_inference.md.

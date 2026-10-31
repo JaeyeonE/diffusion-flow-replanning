@@ -58,15 +58,15 @@ def generate_actions(policy, observations, *, initial_noise, steps, sampler):
 
     Args:
         policy: module returned by load_policy, already in eval mode.
-        observations: dict ordered as ``policy_models.OBS_DIMS``; each value is a
+        observations: dict ordered by the task observation keys; each value is a
             raw (not normalized) torch float32 tensor (B, 2, D) on the policy device.
-        initial_noise: torch float32 (B, 16, 7), used as z at u = 0. Draw no other
+        initial_noise: torch float32 (B, 16, action_dim), used as z at u = 0. Draw no other
             random numbers so the same input always gives the same output.
         steps: K, the number of velocity network calls.
         sampler: must be ``"euler"``.
 
     Returns:
-        torch float32 (B, 16, 7) in normalized action space, clipped to [-1, 1].
+        torch float32 (B, 16, action_dim) in normalized action space, clipped to [-1, 1].
         Index 0 is the previous control step. Do not slice H or un-normalize.
     """
     if sampler != SAMPLER:
@@ -80,8 +80,8 @@ def compute_loss(policy, observations, actions, noise, u):
     Args:
         policy: training-mode module with the same layout as load_policy returns.
         observations: dict as in generate_actions, (B, 2, D) raw float32.
-        actions: normalized action chunks a, float32 (B, 16, 7).
-        noise: z, float32 (B, 16, 7).
+        actions: normalized action chunks a, float32 (B, 16, action_dim).
+        noise: z, float32 (B, 16, action_dim).
         u: float32 (B,) sampled in [0, 1] by the caller.
 
     Returns:

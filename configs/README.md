@@ -34,3 +34,5 @@ python scripts/run_experiments.py --config configs/can_eval.json --execute
 H 비교는 설정을 복사하고 `sampler_steps`를 `[4, 16]`, `action_horizons`를 `[2]`로 바꾼다. 기본 H=8 결과와 함께 분석한다.
 
 RK4 비교는 Flow adapter에 RK4를 구현한 뒤 진행한다. Flow 모델 3개만 두고 `sampler`를 `rk4`, `sampler_steps`를 `[1, 2, 4]`로 설정한다. 각각 NFE 4·8·16에 해당하므로 Euler의 K 4·8·16과 비교한다. 실제 NFE는 adapter가 센 값을 사용한다. H=8과 평가 bank는 같다.
+
+추가 task는 `square_eval.json`, `lift_eval.json`, `tool_hang_eval.json`, `transport_eval.json`을 사용한다. 각 config는 해당 task의 bank와 checkpoint 6개를 연결하며 36개 조건을 생성한다. 실행은 [추가 task 안내](../docs/multitask_training.md)를 따른다.

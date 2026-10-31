@@ -1,20 +1,20 @@
 # Diffusion and Flow: Sampling Budgets and Replanning
 
-robomimic Can 태스크에서 Diffusion과 Flow Matching policy의 sampling step K, action horizon H, 성공률을 비교하는 수업 프로젝트다. 공식 robomimic v0.5.0 위에 공통 평가 코드와 모델 handoff 규격을 둔다.
+robomimic Can과 Square·Lift·ToolHang·Transport 태스크에서 Diffusion과 Flow Matching policy의 sampling step K, action horizon H, 성공률을 비교하는 수업 프로젝트다. 공식 robomimic v0.5.0 위에 공통 평가 코드와 모델 handoff 규격을 둔다.
 
-모델 구현은 `policy/model-handoff`, 평가 연결은 `eval/handoff-validation` 브랜치에서 진행한다. 검토 후 PR로 합친다.
+Can 모델 구현은 `policy/model-handoff`, 추가 task 학습 준비는 `eval/multitask-handoff` 브랜치에서 진행한다. 추가 task는 [학습과 checkpoint 전달 안내](docs/multitask_training.md)를 따른다.
 
 ### 작업 시작
 
 | 담당 | 시작 문서 | 다음 할 일 |
 | --- | --- | --- |
-| dvkim | [정책 구현 전달 안내](docs/policy_inference.md#작업-시작) | 공통 학습 설정 확인, Diffusion·Flow Matching 본학습, checkpoint 전달 |
+| dvkim | [추가 task 학습 안내](docs/multitask_training.md) | Square → Lift → ToolHang → Transport 학습, 각 task checkpoint 6개 전달 |
 | jyheo | [jyheo 실행 순서](docs/implementation.md#jyheo-실행-순서) | 공통 handoff adapter로 Can 평가, K·H 비교와 결과 분석 |
 
 ### 설치
 
 ```bash
-git clone --branch eval/handoff-validation --recurse-submodules https://github.com/JaeyeonE/diffusion-flow-replanning.git
+git clone --branch eval/multitask-handoff --recurse-submodules https://github.com/JaeyeonE/diffusion-flow-replanning.git
 cd diffusion-flow-replanning
 ```
 

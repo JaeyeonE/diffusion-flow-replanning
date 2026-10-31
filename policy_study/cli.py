@@ -165,9 +165,21 @@ def cmd_make_bank(a):
     return 0
 
 
+def evaluation_horizon(env_metadata, requested=None):
+    """Known tasks use their benchmark horizon; external plugins keep 400 by default."""
+    if requested is not None:
+        return requested
+    from .tasks import task_from_env
+    try:
+        return task_from_env(env_metadata).episode_horizon
+    except ValueError:
+        return 400
+
+
 def cmd_evaluate(a):
     from .adapters import build_adapter
     bank = rollout.load_bank(a.bank)
+    a.horizon = evaluation_horizon(bank["env_metadata"], a.horizon)
     if a.device not in ("cpu", "cuda", "cuda:0"):
         raise ValueError("this project is assigned GPU 0; use cpu or cuda:0")
     meta_path = a.out + ".meta.json"

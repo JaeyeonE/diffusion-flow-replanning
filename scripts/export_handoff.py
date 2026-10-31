@@ -18,8 +18,9 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from policy_models import OBS_DIMS  # noqa: E402
-from policy_study.contracts import sha256_file  # noqa: E402
+from policy_study.tasks import TASKS, validate_dataset  # noqa: E402
+from policy_study.contracts import sha256_file
+from policy_study.handoff import validate_checkpoint  # noqa: E402
 
 ALGO_NAMES = {"diffusion": "diffusion_policy", "flow": "flow_policy"}
 SAMPLERS = {"diffusion": "ddim", "flow": "euler"}
@@ -37,6 +38,7 @@ def write_json(path, obj):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--task", choices=TASKS, default="can")
     p.add_argument("--method", required=True, choices=ALGO_NAMES)
     p.add_argument("--checkpoint", required=True, help="robomimic checkpoint, e.g. runs/train/.../last.pth")
     p.add_argument("--dataset", required=True)
@@ -45,15 +47,19 @@ def main(argv=None):
     p.add_argument("--example-device", default="cuda:0")
     a = p.parse_args(argv)
 
-    if git("status", "--porcelain", "--", "policy_models", "scripts"):
-        raise SystemExit("error: commit policy_models/ and scripts/ first; code_commit must name the code used")
+    if git("status", "--porcelain", "--", "policy_models", "policy_study", "scripts"):
+        raise SystemExit("error: commit policy_models/, policy_study/ and scripts/ first; code_commit must name the code used")
     import torch
     ckpt = torch.load(a.checkpoint, map_location="cpu", weights_only=False)
     if ckpt["algo_name"] != ALGO_NAMES[a.method]:
         raise SystemExit(f"error: expected {ALGO_NAMES[a.method]}, got {ckpt['algo_name']}")
     if ckpt["model"].get("ema") is None:
         raise SystemExit("error: checkpoint has no EMA weights")
-    config = json.loads(ckpt["config"])
+    task = TASKS[a.task]
+    validate_dataset(a.dataset, task)
+    config, _, _, _ = validate_checkpoint(ckpt, a.method, 8)
+    if ckpt["env_metadata"]["env_name"] != task.env_name:
+        raise SystemExit("error: checkpoint task differs from --task")
     stats = ckpt["action_normalization_stats"]["actions"]
 
     normalization = {
@@ -61,6 +67,7 @@ def main(argv=None):
         "actions": {k: np.asarray(stats[k], dtype=np.float32).tolist() for k in ("scale", "offset")},
     }
     metadata = {
+        "task": a.task,
         "method": a.method,
         "train_seed": config["train"]["seed"],
         "checkpoint_sha256": sha256_file(a.checkpoint),
@@ -70,7 +77,8 @@ def main(argv=None):
         "code_commit": git("rev-parse", "HEAD"),
         "robomimic_commit": git("rev-parse", "HEAD", cwd=os.path.join(ROOT, "vendor", "robomimic")),
         "torch_version": torch.__version__,
-        "obs_keys": list(OBS_DIMS),
+        "obs_keys": list(task.obs_dims),
+        "action_dim": task.action_dim,
         "example": {"steps": 4, "sampler": SAMPLERS[a.method], "device": a.example_device, "dtype": "float32"},
     }
 

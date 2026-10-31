@@ -19,6 +19,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from policy_models import ACTION_DIM, OBS_DIMS, OBS_HORIZON, PREDICTION_HORIZON  # noqa: E402
 
+from policy_study.tasks import TASKS
+
 METHODS = ("diffusion", "flow")
 NOISE_KEY = "initial_noise"
 OUTPUT_KEY = "actions_normalized"
@@ -45,35 +47,35 @@ def load_npz(path):
         return {k: data[k] for k in data.files}
 
 
-def read_input(path):
+def read_input(path, task=TASKS["can"]):
     arrays = load_npz(path)
-    expected = set(OBS_DIMS) | {NOISE_KEY}
+    expected = set(task.obs_dims) | {NOISE_KEY}
     missing, extra = sorted(expected - set(arrays)), sorted(set(arrays) - expected)
     if missing or extra:
         raise ValueError(f"{path}: missing keys {missing}, unexpected keys {extra}")
-    check_array(NOISE_KEY, arrays[NOISE_KEY], None, (PREDICTION_HORIZON, ACTION_DIM))
+    check_array(NOISE_KEY, arrays[NOISE_KEY], None, (PREDICTION_HORIZON, task.action_dim))
     batch = arrays[NOISE_KEY].shape[0]
-    for k, d in OBS_DIMS.items():
+    for k, d in task.obs_dims.items():
         check_array(k, arrays[k], batch, (OBS_HORIZON, d))
     return arrays, batch
 
 
-def read_reference(path, batch):
+def read_reference(path, batch, task=TASKS["can"]):
     arrays = load_npz(path)
     if OUTPUT_KEY not in arrays:
         raise ValueError(f"{path}: missing key {OUTPUT_KEY!r}")
     ref = arrays[OUTPUT_KEY]
-    check_array(f"reference {OUTPUT_KEY}", ref, batch, (PREDICTION_HORIZON, ACTION_DIM))
+    check_array(f"reference {OUTPUT_KEY}", ref, batch, (PREDICTION_HORIZON, task.action_dim))
     return ref
 
 
-def check_output(torch, actions, batch):
+def check_output(torch, actions, batch, task=TASKS["can"]):
     if not isinstance(actions, torch.Tensor):
         raise TypeError(f"expected torch.Tensor, got {type(actions).__name__}")
     if actions.dtype != torch.float32:
         raise TypeError(f"expected torch.float32, got {actions.dtype}")
     a = actions.detach().cpu().numpy()
-    check_array(OUTPUT_KEY, a, batch, (PREDICTION_HORIZON, ACTION_DIM))
+    check_array(OUTPUT_KEY, a, batch, (PREDICTION_HORIZON, task.action_dim))
     if np.abs(a).max() > 1.0:
         raise ValueError(f"values outside [-1, 1] (max |a| = {np.abs(a).max():.6g}); clip in generate_actions")
     return a
@@ -90,6 +92,7 @@ def call(module, name, *args, **kwargs):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--task", choices=TASKS, default="can")
     p.add_argument("--method", required=True, choices=METHODS)
     p.add_argument("--checkpoint", required=True, help="checkpoint.pth with EMA weights")
     p.add_argument("--input", required=True, help="example_input.npz")
@@ -98,6 +101,7 @@ def main(argv=None):
     p.add_argument("--device", default="cpu", help="torch device (default: cpu)")
     p.add_argument("--reference", help=f"earlier output NPZ; must match with rtol={RTOL}, atol={ATOL}")
     a = p.parse_args(argv)
+    task = TASKS[a.task]
     if a.steps < 1:
         p.error("--steps must be >= 1")
     if os.path.exists(a.output):
@@ -105,8 +109,8 @@ def main(argv=None):
     if not os.path.isfile(a.checkpoint):
         p.error(f"checkpoint not found: {a.checkpoint}")
     try:
-        arrays, batch = read_input(a.input)
-        reference = read_reference(a.reference, batch) if a.reference else None
+        arrays, batch = read_input(a.input, task)
+        reference = read_reference(a.reference, batch, task) if a.reference else None
     except (OSError, ValueError, zipfile.BadZipFile) as e:
         raise SystemExit(f"error: {e}")
 
@@ -119,7 +123,7 @@ def main(argv=None):
     if device.type == "cuda" and not torch.cuda.is_available():
         raise SystemExit(f"error: {a.device} requested but CUDA is unavailable; no CPU fallback")
     module = importlib.import_module(f"policy_models.{a.method}")
-    observations = {k: torch.from_numpy(arrays[k].astype(np.float32)).to(device) for k in OBS_DIMS}
+    observations = {k: torch.from_numpy(arrays[k].astype(np.float32)).to(device) for k in task.obs_dims}
     noise = torch.from_numpy(arrays[NOISE_KEY].astype(np.float32)).to(device)
 
     policy = call(module, "load_policy", a.checkpoint, a.device)
@@ -130,7 +134,7 @@ def main(argv=None):
         actions = call(module, "generate_actions", policy, observations,
                        initial_noise=noise, steps=a.steps, sampler=module.SAMPLER)
     try:
-        result = check_output(torch, actions, batch)
+        result = check_output(torch, actions, batch, task)
     except (TypeError, ValueError) as e:
         raise SystemExit(f"error: generate_actions output: {e}. No output was written.")
 

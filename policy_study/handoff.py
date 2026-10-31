@@ -6,8 +6,8 @@ policy_models leaves out: explicit initial noise from a generator seeded by
 reset(seed), selecting index 1..H of the (1, 16, 7) normalized chunk,
 un-normalizing with the checkpoint action stats, NFE and latency measurement.
 
-Supported checkpoints: robomimic Can low_dim, raw observations (no obs
-normalization), a single ``actions`` key with 7-d axis-angle delta actions, and
+Supported checkpoints: registered robomimic PH low_dim tasks, raw observations (no obs
+normalization), a single ``actions`` key with 7-D or 14-D axis-angle delta actions, and
 action normalization null (identity stats) or min_max. Anything else is refused
 when the adapter is built. Torch is imported lazily.
 """
@@ -17,12 +17,12 @@ import time
 
 import numpy as np
 
-from policy_models import ACTION_DIM, OBS_DIMS, OBS_HORIZON, PREDICTION_HORIZON
+from policy_models import ACTION_DIM, OBS_HORIZON, PREDICTION_HORIZON
+from .tasks import task_from_env
 from .contracts import Prediction, sha256_file, validate_horizons
 
 ALGO_NAMES = {"diffusion": "diffusion_policy", "flow": "flow_policy"}
 SAMPLERS = {"diffusion": "ddim", "flow": "euler"}
-ENV_NAME = "PickPlaceCan"
 DIFFUSION_TRAIN_TIMESTEPS = 100  # DDIM grid starts at 99 for every K
 ACTION_NORMALIZATIONS = (None, "min_max")
 ACTION_FORMATS = (None, "rot_axis_angle")
@@ -34,8 +34,8 @@ def _positive_int(name, value):
     return int(value)
 
 
-def action_stats(ckpt, normalization):
-    """(scale, offset) float64 (7,) from ckpt["action_normalization_stats"]["actions"]."""
+def action_stats(ckpt, normalization, action_dim=ACTION_DIM):
+    """(scale, offset) float64 (action_dim,) from ckpt["action_normalization_stats"]["actions"]."""
     stats = ckpt.get("action_normalization_stats")
     if not isinstance(stats, dict) or set(stats) != {"actions"}:
         raise ValueError(f"action_normalization_stats must hold exactly 'actions', got "
@@ -45,11 +45,11 @@ def action_stats(ckpt, normalization):
         if field not in stats["actions"]:
             raise ValueError(f"action_normalization_stats['actions'] missing {field!r}")
         a = np.asarray(stats["actions"][field], dtype=np.float64)
-        if a.shape not in ((ACTION_DIM,), (1, ACTION_DIM)):
-            raise ValueError(f"action {field} shape {a.shape} must be ({ACTION_DIM},) or (1, {ACTION_DIM})")
+        if a.shape not in ((action_dim,), (1, action_dim)):
+            raise ValueError(f"action {field} shape {a.shape} must be ({action_dim},) or (1, {action_dim})")
         if not np.all(np.isfinite(a)):
             raise ValueError(f"action {field} contains non-finite values")
-        out.append(a.reshape(ACTION_DIM))
+        out.append(a.reshape(action_dim))
     scale, offset = out
     if np.any(scale <= 0):
         raise ValueError(f"action scale must be positive, got {scale.tolist()}")
@@ -78,22 +78,25 @@ def validate_checkpoint(ckpt, method, action_horizon):
     if not algo["ema"]["enabled"]:
         raise ValueError("config disables EMA")
 
+    task = task_from_env(ckpt.get("env_metadata"))
+    obs_dims, action_dim = task.obs_dims, task.action_dim
+
     # observations: raw low-dim values only
     if train.get("hdf5_normalize_obs") or ckpt.get("obs_normalization_stats") is not None:
         raise ValueError("observation normalization is not supported; raw observations are required")
     modalities = config["observation"]["modalities"]["obs"]
-    if set(modalities.get("low_dim", [])) != set(OBS_DIMS) or any(
+    if set(modalities.get("low_dim", [])) != set(obs_dims) or any(
             v for k, v in modalities.items() if k != "low_dim"):
-        raise ValueError(f"observation modalities must be low_dim {sorted(OBS_DIMS)} only, got {modalities}")
+        raise ValueError(f"observation modalities must be low_dim {sorted(obs_dims)} only, got {modalities}")
     shape_meta = ckpt["shape_metadata"]
     shapes = {k: [int(x) for x in v] for k, v in shape_meta["all_shapes"].items()}
-    if shapes != {k: [d] for k, d in OBS_DIMS.items()} or set(shape_meta["all_obs_keys"]) != set(OBS_DIMS) \
+    if shapes != {k: [d] for k, d in obs_dims.items()} or set(shape_meta["all_obs_keys"]) != set(obs_dims) \
             or shape_meta.get("use_images"):
-        raise ValueError(f"shape_metadata observations {shapes} do not match {OBS_DIMS}")
+        raise ValueError(f"shape_metadata observations {shapes} do not match {obs_dims}")
 
-    # actions: one 7-d axis-angle key
-    if int(shape_meta["ac_dim"]) != ACTION_DIM:
-        raise ValueError(f"ac_dim={shape_meta['ac_dim']} != {ACTION_DIM}")
+    # actions: one task-sized axis-angle action key
+    if int(shape_meta["ac_dim"]) != action_dim:
+        raise ValueError(f"ac_dim={shape_meta['ac_dim']} != {action_dim}")
     if list(train.get("action_keys", ["actions"])) != ["actions"]:
         raise ValueError(f"only action_keys ['actions'] is supported, got {train['action_keys']}")
     action_config = (train.get("action_config") or {}).get("actions") or {}
@@ -102,12 +105,7 @@ def validate_checkpoint(ckpt, method, action_horizon):
     normalization = action_config.get("normalization")
     if normalization not in ACTION_NORMALIZATIONS:
         raise ValueError(f"action normalization {normalization!r} is not supported")
-    scale, offset = action_stats(ckpt, normalization)
-
-    env_meta = ckpt.get("env_metadata")
-    env_name = env_meta.get("env_name") if isinstance(env_meta, dict) else None
-    if env_name != ENV_NAME:
-        raise ValueError(f"env_metadata must describe {ENV_NAME}, got env_name={env_name!r}")
+    scale, offset = action_stats(ckpt, normalization, action_dim)
 
     if method == "diffusion":
         if algo["ddpm"]["enabled"] == algo["ddim"]["enabled"]:
@@ -156,7 +154,10 @@ class HandoffAdapter:
         ckpt = torch.load(checkpoint, map_location="cpu", weights_only=False)
         config, normalization, self._scale, self._offset = validate_checkpoint(ckpt, method, action_horizon)
         self.method, self.sampler, self.steps, self.action_horizon = method, sampler, steps, action_horizon
-        self.obs_keys = list(OBS_DIMS)
+        self.task = task_from_env(ckpt["env_metadata"])
+        self.obs_dims = self.task.obs_dims
+        self.action_dim = self.task.action_dim
+        self.obs_keys = list(self.obs_dims)
         self._start = OBS_HORIZON - 1  # index 0 is the previous control step
 
         self.policy = self._module.load_policy(checkpoint, str(self.device))
@@ -168,7 +169,7 @@ class HandoffAdapter:
         self._seeded = False
 
         self.metadata = {
-            "method": method, "algo_name": ckpt["algo_name"],
+            "task": self.task.name, "method": method, "algo_name": ckpt["algo_name"],
             "checkpoint": str(checkpoint), "checkpoint_sha256": sha256_file(checkpoint),
             "train_seed": int(config["train"]["seed"]), "env_metadata": ckpt["env_metadata"],
             "sampler": sampler, "steps": steps, "action_horizon": action_horizon,
@@ -179,7 +180,7 @@ class HandoffAdapter:
             "action_normalization": {"mode": normalization, "scale": self._scale.tolist(),
                                      "offset": self._offset.tolist(),
                                      "inverse": "raw = normalized * scale + offset"},
-            "initial_noise": "torch.randn((1, 16, 7), float32) from torch.Generator(device) seeded by reset(seed)",
+            "initial_noise": f"torch.randn((1, 16, {self.action_dim}), float32) from torch.Generator(device) seeded by reset(seed)",
             "nfe_source": "forward hook on policy['policy']['noise_pred_net']",
             "latency_scope": "observation_processing_sampling_and_action_conversion",
         }
@@ -230,7 +231,7 @@ class HandoffAdapter:
 
     def _observations(self, history):
         obs = {}
-        for k, d in OBS_DIMS.items():
+        for k, d in self.obs_dims.items():
             if k not in history:
                 raise KeyError(f"history missing key {k!r}")
             v = np.asarray(history[k])
@@ -244,8 +245,8 @@ class HandoffAdapter:
         if not isinstance(out, torch.Tensor) or out.dtype != torch.float32:
             raise TypeError(f"generate_actions must return torch.float32, got "
                             f"{getattr(out, 'dtype', type(out).__name__)}")
-        if tuple(out.shape) != (1, PREDICTION_HORIZON, ACTION_DIM):
-            raise ValueError(f"generate_actions shape {tuple(out.shape)} != (1, {PREDICTION_HORIZON}, {ACTION_DIM})")
+        if tuple(out.shape) != (1, PREDICTION_HORIZON, self.action_dim):
+            raise ValueError(f"generate_actions shape {tuple(out.shape)} != (1, {PREDICTION_HORIZON}, {self.action_dim})")
         a = out.detach().cpu().numpy()
         if not np.all(np.isfinite(a)):
             raise ValueError("generate_actions returned non-finite values")
@@ -273,7 +274,7 @@ class HandoffAdapter:
         t0 = time.perf_counter()
         with torch.inference_mode():
             obs = self._observations(history)
-            noise = torch.randn((1, PREDICTION_HORIZON, ACTION_DIM), generator=self._generator,
+            noise = torch.randn((1, PREDICTION_HORIZON, self.action_dim), generator=self._generator,
                                 device=self.device, dtype=torch.float32)
             out = self._module.generate_actions(self.policy, obs, initial_noise=noise,
                                                 steps=self.steps, sampler=self.sampler)

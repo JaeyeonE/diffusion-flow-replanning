@@ -17,3 +17,5 @@ python -m unittest discover -s tests -v
 | `test_policy_models.py` | 임의 가중치로 DDIM의 diffusers step 일치, Euler·Flow loss 정의, 실제 NFE, 반복 출력, checkpoint EMA 로드 |
 
 torch가 필요한 테스트는 torch가 없으면 건너뛴다. 검증 결과는 [검증 상태](../docs/implementation.md#검증-상태)에 정리한다.
+
+추가 task 검증은 `test_multitask.py`와 `test_transport_models.py`에 있다. 전자는 task별 shape, train/valid 통계 공유, CLI horizon, task별 평가 matrix를 검사한다. 후자는 실제 Transport Diffusion·Flow를 CPU에서 구성해 finite loss, EMA checkpoint round-trip, 14-D adapter 출력을 확인한다. 2026-11-01 aga01 환경에서 기존·추가 task 테스트 72개와 실제 Transport 테스트 2개가 모두 통과했다. Skip은 0개이며 학습 optimizer update는 수행하지 않는다.
