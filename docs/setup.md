@@ -8,7 +8,7 @@ robomimic은 submodule로 연결했다. 데이터 로더, Diffusion Policy, 환�
 - Tag: `v0.5.0`
 - Commit: `ae5799f0fae05c4559ee1f9645b0f77eb5251929`
 
-프로젝트의 Flow 알고리즘과 평가 코드는 별도 모듈에 추가할 계획이다. `vendor/robomimic`의 변경이 필요하면 먼저 patch를 공유하고 적용 방법을 남긴다. 두 사람이 같은 upstream commit을 사용하도록 submodule 버전을 유지한다.
+공통 평가 코드는 `policy_study`에 두고 Flow는 jyheo의 adapter로 연결한다. [실행 명령과 전달 규격](implementation.md)을 따른다. `vendor/robomimic`의 변경이 필요하면 먼저 patch를 공유하고 적용 방법을 남긴다. 두 사람이 같은 upstream commit을 사용하도록 submodule 버전을 유지한다.
 
 ### 라이브러리
 
@@ -48,6 +48,6 @@ Flow는 연속 시간을 float Tensor로 전달한다. UNet에 Python scalar를 
 - `ConditionalUnet1D`: 공통 신경망.
 - `DiffusionPolicyUNet`: Diffusion 기준 구현.
 - Flow 알고리즘: robomimic 등록 체계에 추가하고 학습·평가 진입점에서 모듈을 import한다.
-- 평가: checkpoint, K, H, 학습 seed, 초기 상태 ID를 받는 공통 진입점을 만든다.
+- 평가: `policy_study.cli evaluate`에 checkpoint, K, H, 초기 상태 bank를 전달한다. 학습 seed는 checkpoint에서 읽는다.
 
 [Diffusion 학습 안내](https://robomimic.github.io/docs/tutorials/training_diffusion_policy.html) · [Custom algorithm](https://robomimic.github.io/docs/tutorials/custom_algorithms.html)

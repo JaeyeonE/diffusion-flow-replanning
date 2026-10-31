@@ -1,0 +1,104 @@
+\documentclass{article}
+
+\usepackage[final]{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+
+\title{
+  Sampling Budget and Replanning in Diffusion and Flow Policies \\
+  \vspace{1em}
+  \small{\normalfont UNIST AI50201 Custom Project}
+}
+
+\author{
+  Jaeyeon Heo \\
+  Graduate School of Artificial Intelligence \\
+  UNIST \\
+  \texttt{jaeyeonheo@unist.ac.kr}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Diffusion and flow policies generate action sequences by transforming noise with a neural network. This project asks how much computation is needed for successful manipulation and how that requirement changes when the robot observes and replans more frequently. We will compare a diffusion policy trained to predict noise and sampled with DDIM against a policy trained with linear conditional flow matching and sampled with Euler integration. Both policies will use the same demonstrations and U-Net architecture, with independently trained weights. We will begin with the state-based Can task in robomimic and measure task success, neural network evaluations, and action-generation latency across sampling budgets and execution horizons. My contribution focuses on reproducible simulation, controlled evaluation, and failure analysis. Additional tasks will depend on the measured runtime. The study aims to identify when reducing the sampling budget offers a useful trade-off between computation and task success.
+\end{abstract}
+
+\section{Team Organization}
+
+\begin{itemize}
+    \item \textbf{Team Name}: UJUMONJI
+    \item \textbf{Team Leader}: Jaeyeon Heo, 20265660 \\
+    \texttt{jaeyeonheo@unist.ac.kr}
+    \item \textbf{Team Members}:
+    \begin{itemize}
+        \item Davin Kim, 20265469 \\
+        \texttt{dvkim@unist.ac.kr}
+    \end{itemize}
+\end{itemize}
+
+\section{Your Role in Contributing to the Project}
+
+\paragraph{Description.}
+I lead the simulation, evaluation, and failure analysis.
+Our study builds on Diffusion Policy \citep{chi2023diffusion},
+DDIM sampling \citep{song2021denoising}, flow matching
+\citep{lipman2023flow}, and the robomimic benchmark
+\citep{mandlekar2022what}.
+I will evaluate both policies from identical initial scenes,
+measure success rates and inference latency, and analyze failures
+during grasping, carrying, and placement in Can.
+Can is the primary task. If the measured runtime leaves sufficient
+time, we will prioritize Lift and Square for expansion, followed by
+Tool Hang and Transport.
+My implementation includes modular evaluation tools and checks for
+reproducible resets and observation--action alignment.
+
+\paragraph{Technical Contribution.}
+My contribution is an evaluation framework that connects sampling cost
+to closed-loop task performance.
+Both policies will predict 16 actions from two consecutive state
+observations and, by default, execute eight actions starting at the
+current timestep before replanning.
+I will vary the sampling steps $K \in \{1,4,8,16,50,100\}$ while
+holding the checkpoint and execution horizon fixed within each method.
+Each method will be trained with three seeds, and all checkpoints and
+conditions will be evaluated on the same 50 initial scenes.
+For DDIM and Euler, each sampling step requires one network evaluation.
+I will record actual network evaluations per action chunk and per
+episode, and measure generation latency on the same GPU separately
+from simulation time.
+A supplementary experiment will compare execution horizons of two and eight
+actions at $K \in \{4,16\}$.
+If time permits, I will also compare Euler and fourth-order
+Runge--Kutta (RK4) at budgets of 4, 8, and 16 network evaluations.
+RK4 uses four evaluations per integration step.
+The analysis will report seed variability, paired outcome differences,
+and failure cases, interpreting cross-method differences in terms of
+the complete training and sampling configurations.
+
+\paragraph{Collaboration Plan.}
+Davin will implement and train the policies and their samplers.
+We will jointly specify observation ordering, action normalization,
+checkpoint metadata, and the interface between policy inference
+and simulation.
+Our first integration milestone is a short rollout with each policy.
+We will then fix the evaluation protocol before the main study.
+We will coordinate code changes through GitHub branches and pull
+requests, and document settings and results in shared Notion pages.
+I will integrate the checkpoints, conduct the evaluations, and prepare
+comparative tables and videos. We will jointly interpret the findings
+and write the report.
+
+\bibliographystyle{acl_natbib}
+\bibliography{references}
+
+\end{document}

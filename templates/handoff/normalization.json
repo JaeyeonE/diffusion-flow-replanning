@@ -1,0 +1,4 @@
+{
+  "hdf5_normalize_obs": false,
+  "actions": {"scale": null, "offset": null}
+}
