@@ -2,7 +2,7 @@
 
 robomimic Can과 Square·Lift·ToolHang·Transport 태스크에서 Diffusion과 Flow Matching policy의 sampling step K, action horizon H, 성공률을 비교하는 수업 프로젝트다. 공식 robomimic v0.5.0 위에 공통 평가 코드와 모델 handoff 규격을 둔다.
 
-Can 모델 구현은 `policy/model-handoff`, 추가 task 학습 준비는 `eval/multitask-handoff` 브랜치에서 진행한다. 추가 task는 [학습과 checkpoint 전달 안내](docs/multitask_training.md)를 따른다.
+dvkim과 jyheo는 `main`의 공통 코드로 학습과 평가를 진행한다. 추가 task는 [학습과 checkpoint 전달 안내](docs/multitask_training.md)를 따른다.
 
 ### 작업 시작
 
@@ -18,7 +18,14 @@ git clone --recurse-submodules https://github.com/JaeyeonE/diffusion-flow-replan
 cd diffusion-flow-replanning
 ```
 
-이미 clone했다면 `git submodule update --init --recursive`로 robomimic을 받는다. GPU 서버 환경은 [서버 설치](docs/implementation.md#서버-설치)를 따른다.
+이미 clone했다면 아래 명령으로 공통 코드를 받는다. GPU 서버 환경은 [서버 설치](docs/implementation.md#서버-설치)를 따른다.
+
+```bash
+git fetch origin
+git switch main
+git pull --ff-only origin main
+git submodule update --init --recursive
+```
 
 ### 폴더
 
@@ -69,7 +76,7 @@ python -m unittest discover -s tests -v
 
 ### 협업
 
-정책 작업은 `policy/`, 평가 작업은 `eval/` 접두어 브랜치에서 진행하고 PR로 합친다. 공통 설정을 바꾸면 이유와 영향을 PR에 적는다. 계획과 결과는 [공용 Notion](https://app.notion.com/p/3fdd0a6df1db8079afe4d8b8b2fdf2d7)에 정리한다.
+`main`을 공통 실행 기준으로 사용한다. 코드 수정은 작업 브랜치에서 진행하고, 검증 후 `main`에 합친다. 학습과 평가에는 사용한 commit을 기록한다. 계획과 결과는 [공용 Notion](https://app.notion.com/p/3fdd0a6df1db8079afe4d8b8b2fdf2d7)에 정리한다.
 
 ### 참고
 

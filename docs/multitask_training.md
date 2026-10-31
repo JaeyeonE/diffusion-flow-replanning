@@ -17,7 +17,8 @@
 
 ```bash
 git fetch origin
-git switch eval/multitask-handoff
+git switch main
+git pull --ff-only origin main
 git submodule update --init --recursive
 source .venv/bin/activate
 python scripts/prepare_tasks.py --download

@@ -1,31 +1,32 @@
-# 정책 구현 전달 안내 (dvkim)
+# Can 모델 학습과 전달
 
-dvkim은 아래 파일의 TODO를 채워 모델을 학습하고 행동을 생성한다. jyheo는 adapter로 이 함수를 Can 평가에 연결한다.
+dvkim은 기존 Diffusion·Flow 구현으로 모델을 학습하고 checkpoint를 전달한다. jyheo는 공통 adapter로 Can을 평가한다. 추가 task는 [학습과 전달 안내](multitask_training.md)를 따른다.
 
 ### 작업 시작
 
 ```bash
 git fetch origin
-git switch -c policy/dvkim-can origin/policy/model-handoff
+git switch main
+git pull --ff-only origin main
 ```
 
-이 branch에서 모델 구현과 학습 코드를 작성하고 commit hash를 공유한다.
+학습에 사용한 `main`의 commit hash와 checkpoint 경로를 공유한다.
 
 ### 역할
 
 | 담당 | 범위 |
 | --- | --- |
-| dvkim | Diffusion 학습(공식 robomimic), Flow 학습, `load_policy`, `generate_actions`(Diffusion은 DDIM 호출, Flow는 Euler 구현), handoff 파일 |
-| jyheo | 평가 adapter(H개 선택·normalization 해제·NFE·시간 측정), DDIM scheduler 격자, simulator rollout, 지표 |
+| dvkim | Diffusion·Flow 학습, 최종 EMA checkpoint와 handoff 파일 전달 |
+| jyheo | 공통 adapter 연결, simulator rollout, 성공률·NFE·시간 측정 |
 
-### 채울 파일
+### 공통 구현
 
-| 파일 | 할 일 |
+| 파일 | 역할 |
 | --- | --- |
 | `policy_models/diffusion.py` | `load_policy`, `generate_actions` (sampler `ddim`) |
-| `policy_models/flow.py` | `load_policy`, `generate_actions` (sampler `euler`), 필요하면 `compute_loss` |
-| `policy_models/flow_algo.py` | Flow 학습용 robomimic 알고리즘 `flow_policy` 등록 (추가) |
-| `templates/handoff/*.json` | 전달 디렉터리에 복사해 실제 값으로 채운다. [템플릿 설명](../templates/handoff/README.md) |
+| `policy_models/flow.py` | `load_policy`, `generate_actions` (sampler `euler`), `compute_loss` |
+| `policy_models/flow_algo.py` | Flow 학습용 robomimic 알고리즘 `flow_policy` 등록 |
+| `scripts/export_handoff.py` | 학습 checkpoint에서 config·normalization·metadata 생성 |
 
 `scripts/example_generate.py`로 입출력을 확인한다. 함수 규격 변경은 jyheo와 함께 맞춘다.
 
@@ -51,7 +52,7 @@ generate_actions(policy, observations, *, initial_noise, steps, sampler) -> torc
 - 반환: normalization 공간의 torch float32 `(B, 16, 7)`, `[-1, 1]`로 clip. index 0은 이전 제어 시점이다.
 - jyheo의 adapter: index 1부터 H개 선택, normalization 역변환, simulator 실행.
 
-**Diffusion:** 공식 robomimic `diffusion_policy`로 학습한다. 생성은 `DiffusionPolicyUNet._get_action_trajectory`와 같은 순서이되 `torch.randn` 대신 `initial_noise`를 쓴다. DDIM은 학습 schedule을 `policy_study.adapters.eval_config_dict`와 같은 규칙으로 복사해 만든다. jyheo가 구현할 DDIM scheduler는 모든 K에서 timestep 99로 시작한다. `edges = np.rint(np.linspace(100, 0, K + 1)).astype(np.int64) - 1`의 인접한 두 값을 각 update의 `(t, prev_t)`로 사용하고, 마지막에는 −1로 이동한다. `eta=0`, 최종 누적 alpha=1이다. [sampling 설정](https://app.notion.com/p/409d0a6df1db816a859fc957a95e3863)을 따른다. 현재 평가 코드의 기본 scheduler를 이 규칙으로 연결하는 작업은 jyheo가 맡는다.
+**Diffusion:** 공식 robomimic `diffusion_policy`로 학습한다. 생성은 `DiffusionPolicyUNet._get_action_trajectory`와 같은 순서이되 `torch.randn` 대신 `initial_noise`를 쓴다. DDIM은 학습 schedule을 `policy_study.adapters.eval_config_dict`와 같은 규칙으로 복사해 만든다. DDIM sampler는 모든 K에서 timestep 99로 시작한다. `edges = np.rint(np.linspace(100, 0, K + 1)).astype(np.int64) - 1`의 인접한 두 값을 각 update의 `(t, prev_t)`로 사용하고, 마지막에는 −1로 이동한다. `eta=0`, 최종 누적 alpha=1이다. [sampling 설정](https://app.notion.com/p/409d0a6df1db816a859fc957a95e3863)을 따른다. 공통 adapter가 이 격자로 action을 생성한다.
 
 **Flow:** Diffusion과 같은 `ConditionalUnet1D`와 관측 encoder를 쓴다.
 
@@ -138,7 +139,7 @@ python scripts/example_generate.py --method flow --checkpoint "$OUT/checkpoint.p
   --reference "$OUT/example_output.npz"
 ```
 
-스크립트가 입력·출력 shape, FP32, 유한값, 출력의 `[-1, 1]` 범위를 검사한다. 미구현 함수는 파일명과 함수명을 오류 메시지로 알려 준다.
+스크립트가 입력·출력 shape, FP32, 유한값, 출력의 `[-1, 1]` 범위를 검사한다.
 
 ### 전달 전 확인
 
