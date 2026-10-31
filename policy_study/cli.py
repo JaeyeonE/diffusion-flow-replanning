@@ -267,7 +267,7 @@ def build_parser():
     s.add_argument("--method", help="label stored in records")
     s.add_argument("--train-seed", type=int, help="assert checkpoint training seed")
     s.add_argument("--device", default="cuda:0")
-    s.add_argument("--horizon", type=int, default=400, help="max control steps (Can registry: 400)")
+    s.add_argument("--horizon", type=int, help="max control steps; default: task horizon (400 or 700), unknown tasks 400")
     s.add_argument("--base-seed", type=int, default=0)
     s.add_argument("--warmup-calls", type=int, default=1)
     s.add_argument("--video-dir", help="enables video; marks timing not comparable")

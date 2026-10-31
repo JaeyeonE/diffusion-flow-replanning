@@ -30,7 +30,12 @@ def checkpoint(task, method="flow"):
 
 class TaskBoundaries(unittest.TestCase):
     def test_cli_infers_horizon_but_preserves_explicit_override(self):
-        from policy_study.cli import evaluation_horizon
+        from policy_study.cli import evaluation_horizon, build_parser
+        args = build_parser().parse_args(["evaluate", "--checkpoint", "model.pth", "--bank", "bank.json",
+                                         "--sampler", "euler", "--steps", "1", "--action-horizon", "8",
+                                         "--out", "out.jsonl"])
+        self.assertIsNone(args.horizon)
+        self.assertEqual(evaluation_horizon({"env_name": "ToolHang"}, args.horizon), 700)
         for task in TASKS.values():
             self.assertEqual(evaluation_horizon({"env_name": task.env_name}), task.episode_horizon)
             self.assertEqual(evaluation_horizon({"env_name": task.env_name}, 3), 3)
