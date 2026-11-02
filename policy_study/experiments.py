@@ -55,7 +55,10 @@ def load_plan(config_path, python=None):
     output_dir = (root / cfg["output_dir"]).resolve()
     device = cfg.get("device", "cuda:0")
     if device not in ("cuda", "cuda:0", "cpu"):
-        raise ValueError("use cpu or the assigned GPU cuda:0")
+        raise ValueError(
+            f"unsupported device {device!r}; use cpu, cuda or cuda:0 (the first GPU visible "
+            "through CUDA_VISIBLE_DEVICES). Select the physical GPU with CUDA_VISIBLE_DEVICES, "
+            "e.g. CUDA_VISIBLE_DEVICES=1, not with the config device")
     horizon = _integer(cfg.get("horizon", 400), "horizon")
     base_seed = _integer(cfg.get("base_seed", 0), "base_seed", 0)
     warmup = _integer(cfg.get("warmup_calls", 3), "warmup_calls", 0)
@@ -123,7 +126,9 @@ def preflight(plan):
 
 
 def execute_plan(plan):
-    os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+    # Respect an explicit GPU assignment (index, UUID, or "" for CPU-only); default to GPU 0
+    # only when unset. Evaluation subprocesses inherit this environment.
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
     count = preflight(plan)
     plan.output_dir.mkdir(parents=True, exist_ok=True)
     print(f"Executing {len(plan.runs)} conditions x {count} scenes = {len(plan.runs) * count} episodes",

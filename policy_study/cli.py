@@ -181,7 +181,10 @@ def cmd_evaluate(a):
     bank = rollout.load_bank(a.bank)
     a.horizon = evaluation_horizon(bank["env_metadata"], a.horizon)
     if a.device not in ("cpu", "cuda", "cuda:0"):
-        raise ValueError("this project is assigned GPU 0; use cpu or cuda:0")
+        raise ValueError(
+            f"unsupported --device {a.device!r}; use cpu, cuda or cuda:0 (the first GPU visible "
+            "through CUDA_VISIBLE_DEVICES). Select the physical GPU with CUDA_VISIBLE_DEVICES, "
+            "e.g. CUDA_VISIBLE_DEVICES=1, not with --device")
     meta_path = a.out + ".meta.json"
     if os.path.exists(a.out) or os.path.exists(meta_path):
         raise FileExistsError("output or metadata file already exists; choose a new --out")
@@ -291,7 +294,9 @@ def build_parser():
 
 
 def main(argv=None):
-    os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+    # Respect an explicit GPU assignment (index, UUID, or "" for CPU-only); default to GPU 0
+    # only when unset. --device cuda:0 then means the first *visible* GPU.
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
     if sys.platform.startswith("linux"):
         os.environ["MUJOCO_GL"] = "egl"
         os.environ["MUJOCO_EGL_DEVICE_ID"] = "0"
