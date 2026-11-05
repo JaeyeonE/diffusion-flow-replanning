@@ -74,6 +74,7 @@ python -m unittest discover -s tests -v
 | 데이터 확인, 초기 장면 bank, 단일 평가 | [jyheo 실행 순서](docs/implementation.md#jyheo-실행-순서) |
 | 36개 조건 일괄 실행, H·RK4 추가 비교 | [configs/README.md](configs/README.md) |
 | 비교 조건과 지표 | [docs/experiments.md](docs/experiments.md) |
+| GPU별 task 분담, K=1·4·16과 H=2·8 평가 | [docs/replanning.md](docs/replanning.md) |
 | 패키지와 데이터 기준 | [docs/setup.md](docs/setup.md) |
 
 ### 협업

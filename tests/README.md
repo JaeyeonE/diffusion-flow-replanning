@@ -15,6 +15,10 @@ python -m unittest discover -s tests -v
 | `test_experiments.py` | `configs/can_eval.json`의 36개 조건, 경로 해석, 실행 전 입력·출력 검사 |
 | `test_example_generate.py` | `scripts/example_generate.py`의 입력 검사와 실패 시 출력 보존 |
 | `test_policy_models.py` | 임의 가중치로 DDIM의 diffusers step 일치, Euler·Flow loss 정의, 실제 NFE, 반복 출력, checkpoint EMA 로드 |
+| `test_replanning.py` | H=2 평가 조건, 입력 hash, stage별 실행 순서, 중단 후 재개, GPU 할당 기간 검사 |
+| `test_replanning_metrics.py` | H=2·H=8 결과 연결, seed별 성공률·비용 집계, paired 비교, 시간 측정 근거 검사 |
+
+2026-11-05 로컬 검증에서는 141개가 통과했고, 실제 모델 dependency가 필요한 9개는 건너뛰었다. Replanning 실행 테스트 29개와 분석 테스트 38개를 포함한다.
 
 torch가 필요한 테스트는 torch가 없으면 건너뛴다. 검증 결과는 [검증 상태](../docs/implementation.md#검증-상태)에 정리한다.
 
