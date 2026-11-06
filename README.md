@@ -1,17 +1,20 @@
 # Diffusion and Flow: Sampling Budgets and Replanning
 
-Diffusion과 Flow Matching으로 action을 생성하고, 생성에 쓰는 계산 횟수와 새 관측을 받는 간격에 따라 성공률과 속도가 어떻게 달라지는지 비교한다. robomimic의 Can, Square, Lift, ToolHang, Transport를 사용한다.
+Diffusion과 Flow Matching에서 sampling step과 replanning 간격이 성공률과 계산 비용에 미치는 영향을 비교한다. Task는 robomimic의 Can, Square, Lift, ToolHang, Transport다.
 
-Sampling step `K`는 action 생성의 반복 계산 수, action horizon `H`는 새 관측 전에 실행하는 action 수다. 두 policy는 공식 robomimic v0.5.0을 바탕으로 학습하고 같은 평가 코드로 비교한다.
+- **Sampling step K:** action 한 묶음을 생성할 때 사용하는 반복 계산 수.
+- **Action horizon H:** 다음 policy 호출까지 실행하는 action 수.
 
-dvkim과 jyheo는 `main`의 공통 코드로 학습하고 평가한다. 추가 task는 [학습과 checkpoint 전달 안내](docs/multitask_training.md)를 따른다.
+### 현재 실험
 
-### 작업 시작
+기존 checkpoint로 K=1·4·16, H=2·8을 비교한다. H=2를 새로 평가하고 기존 H=8 결과를 성공률 baseline으로 사용한다.
 
-| 담당 | 시작 문서 | 다음 할 일 |
-| --- | --- | --- |
-| dvkim | [추가 task 학습 안내](docs/multitask_training.md) | Square → Lift → ToolHang → Transport 학습, 각 task checkpoint 6개 전달 |
-| jyheo | [추가 task 평가 안내](docs/multitask_training.md#jyheo-평가) | checkpoint 연결, 같은 초기 장면에서 K별 평가, 결과 분석 |
+| 담당 | GPU | 작업 | 예상 시간 |
+| --- | --- | --- | --- |
+| dvkim | AGA01 GPU 0 | Transport H=2 평가와 H=8 시간 재측정 | 약 13시간 |
+| jyheo | AGA01 GPU 1 | Can·Square·Lift·ToolHang H=2 평가와 결과 분석 | 약 9시간 |
+
+**[실행 안내](docs/replanning.md)**에 담당별 설정, tmux 실행, 결과 경로를 정리했다. 시간은 기존 실행 로그에 따른 추정치다.
 
 ### 설치
 
@@ -20,7 +23,7 @@ git clone --recurse-submodules https://github.com/JaeyeonE/diffusion-flow-replan
 cd diffusion-flow-replanning
 ```
 
-이미 clone했다면 아래 명령으로 공통 코드를 받는다. GPU 서버에서는 [서버 설치](docs/implementation.md#서버-설치)를 따른다.
+이미 clone했다면 `main`을 갱신한다. 새 환경은 [서버 설치](docs/implementation.md#서버-설치)를 따른다.
 
 ```bash
 git fetch origin --prune
@@ -46,7 +49,7 @@ git submodule update --init --recursive
 
 ### 데이터와 실험 결과
 
-데이터와 실험 결과는 서버의 프로젝트 폴더에 저장한다. 아래 경로는 저장소 root 기준이다. `.gitignore`로 관리하며, 서버 경로와 실험 ID는 Notion에 기록한다.
+학습 파일은 서버의 프로젝트 폴더에 저장한다. 아래는 저장소 root 기준 경로다.
 
 | 경로 | 내용 | 생성 |
 | --- | --- | --- |
@@ -57,6 +60,8 @@ git submodule update --init --recursive
 | `videos/` | 시연 재생과 비교 영상 | `smoke --video`, `evaluate --video-dir` |
 | `logs/` | 설치 로그와 패키지 목록 | `scripts/setup_env.sh` |
 
+현재 H=2 실험 결과는 각 계정의 `~/research/1105_replanning-budget/`에 저장한다. 초기 scene과 기존 H=8 결과는 `/home/jyheo/research/1102_sampling-budget-multitask/`를 참조한다.
+
 ### 테스트
 
 ```bash
@@ -64,24 +69,20 @@ source .venv/bin/activate
 python -m unittest discover -s tests -v
 ```
 
-테스트별 범위는 [tests/README.md](tests/README.md), 최근 검증 결과는 [검증 상태](docs/implementation.md#검증-상태)에 있다.
+테스트 범위와 검증 결과는 [tests/README.md](tests/README.md)에 정리했다.
 
-### 실행 안내
+### 관련 안내
 
 | 목적 | 문서 |
 | --- | --- |
-| K=4 예시 입력과 출력 생성 | [실행 순서](docs/policy_inference.md#실행-순서) |
-| 데이터 확인, 초기 장면 bank, 단일 평가 | [jyheo 실행 순서](docs/implementation.md#jyheo-실행-순서) |
-| 36개 조건 일괄 실행, H·RK4 추가 비교 | [configs/README.md](configs/README.md) |
-| 비교 조건과 지표 | [docs/experiments.md](docs/experiments.md) |
-| GPU별 task 분담, K=1·4·16과 H=2·8 평가 | [docs/replanning.md](docs/replanning.md) |
-| 패키지와 데이터 기준 | [docs/setup.md](docs/setup.md) |
+| GPU별 평가 실행 | [Replanning 실험](docs/replanning.md) |
+| Task별 학습과 checkpoint 전달 | [학습 안내](docs/multitask_training.md) |
+| 데이터 확인과 단일 rollout | [평가 CLI](docs/implementation.md#jyheo-실행-순서) |
+| 환경과 dependency | [Setup](docs/setup.md) |
 
 ### 협업
 
-학습과 평가는 `main`에서 실행한다. 코드를 수정할 때는 작업 branch를 만들고, 검증 후 `main`에 합친 뒤 삭제한다. 학습과 평가마다 사용한 commit을 기록한다.
-
-dvkim은 checkpoint 폴더와 학습 결과 폴더의 절대 경로를 알려주고 jyheo에게 읽기 권한을 준다. jyheo가 서버에서 config·metadata·log를 확인한다. 계획과 결과는 [공용 Notion](https://app.notion.com/p/3fdd0a6df1db8079afe4d8b8b2fdf2d7)에 정리한다.
+공통 코드는 `main`에서 받고, 실행에 사용한 commit과 결과 폴더의 절대 경로를 기록한다. dvkim은 결과 폴더에 jyheo의 읽기 권한을 설정하고 경로를 공유한다. 계획과 결과는 [공용 Notion](https://app.notion.com/p/3fdd0a6df1db8079afe4d8b8b2fdf2d7)에 정리한다.
 
 ### 참고
 

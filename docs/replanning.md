@@ -15,16 +15,7 @@
 | 신규 H=2 | 90 conditions, 4,500 episodes |
 | 재사용 H=8 | K=1·4·16의 4,500 episodes |
 
-같은 K에서 H=2와 H=8의 성공률을 먼저 비교한다. K=4,H=2와 K=16,H=8은 nominal K/H=2로 같지만, 실제 생성 시간과 총 NFE도 함께 확인한다.
-
-### 파일 역할
-
-| 파일 | 역할 |
-| --- | --- |
-| `scripts/prepare_replanning.py` | 기존 결과와 입력을 확인하고 평가 계획 생성 |
-| `scripts/run_replanning.py` | validation, calibration, main 순차 실행과 재개 검사 |
-| `scripts/analyze_replanning.py` | H별 성공률·비용과 같은 scene의 차이 집계 |
-| `policy_study/replanning_metrics.py` | 입력 정합성, seed별 통계, 시간 비교 조건 검사 |
+같은 K에서 H=2와 H=8의 성공률을 비교한다. K=4,H=2와 K=16,H=8은 계산량의 기준인 K/H가 2로 같다. 실제 비용은 network 호출 횟수인 NFE와 생성 시간으로 확인한다.
 
 ### GPU 분담과 예상 시간
 
@@ -50,7 +41,12 @@ Validation은 seed 0과 task별 validation scene 3개를 사용한다. Calibrati
 
 ### AGA01 실행 명령
 
-최신 repository를 받은 뒤 repository root에서 실행한다. 평가에는 기존 run에 보관한 source와 Python 환경을 사용한다.
+최신 `main`을 받은 뒤 repository root에서 실행한다. 기존 평가 코드와 Python 환경을 사용한다.
+
+```bash
+git switch main
+git pull --ff-only origin main
+```
 
 **dvkim 설정**
 
@@ -94,7 +90,7 @@ NEW_RUN="$HOME/research/1105_replanning-budget"
 
 각 계정의 별도 출력 디렉터리에 계획을 만든다. `--write-plan`을 빼면 입력 확인과 계획 출력만 수행한다. 기본 runner 호출도 dry run이며, 실제 실행에는 `--execute`가 필요하다.
 
-`$NEW_RUN/allocation.json`에는 실제 예약 정보를 기록한다. `gpu_uuid`는 본인의 설정값이며, `expires_at`은 예약 종료 시각을 UTC ISO 형식으로 입력한다.
+`$NEW_RUN/allocation.json`에 예약 정보를 기록한다. `confirmed_by`는 본인 이름, `gpu_uuid`는 위 UUID를 입력한다. `expires_at`은 실제 예약 종료 시각을 `YYYY-MM-DDTHH:MM:SSZ` 형식의 UTC로 적는다. 한국·일본 시각에서 9시간을 빼면 UTC다.
 
 ```json
 {
@@ -109,7 +105,13 @@ NEW_RUN="$HOME/research/1105_replanning-budget"
 
 **실행**
 
-서버 tmux session 안에서 위 변수를 설정한다. 아래 명령은 validation부터 main까지 순서대로 실행한다. 오류가 발생하면 해당 로그를 확인한 뒤 재개한다.
+SSH로 AGA01에 접속한 뒤 tmux session을 연다.
+
+```bash
+tmux new -s replanning
+```
+
+Tmux 안에서 repository로 이동하고 위 변수를 설정한다. 아래 명령은 validation부터 main까지 순서대로 실행한다. 오류가 발생하면 해당 로그를 확인한다. 재개할 때는 계획 생성 단계 대신 아래 실행 명령부터 사용한다.
 
 ```bash
 for STAGE in validation "$CHECK_STAGE" main; do
@@ -123,7 +125,7 @@ for STAGE in validation "$CHECK_STAGE" main; do
 done
 ```
 
-완료된 조건은 검증 후 건너뛴다. 각 단계의 receipt는 실제 출력과 대조한다. 할당 시간이 끝나면 다음 조건을 시작하기 전에 멈춘다.
+완료된 조건은 검증 후 건너뛴다. 단계별 검증 기록인 receipt는 실제 출력과 대조한다. 할당 시간이 끝나면 다음 조건을 시작하기 전에 멈춘다.
 
 ```text
 1105_replanning-budget/
@@ -159,17 +161,24 @@ done
 
 Calibration은 같은 scene의 생성 1회 median 시간을 비교한다. 10% 차이는 실행 환경을 점검하는 운영 기준이다. 성공률의 동등성을 판단하는 기준과 구분한다. Can의 짧은 점검만으로 다른 task와 장시간 실행의 부하까지 확인할 수는 없다.
 
-분석 도구는 성공률 비교와 시간 비교의 상태를 나눠 표시한다. 시간 비교에는 GPU UUID, runtime, dtype, CPU threads, 단독 사용 근거와 calibration 결과를 연결한다. H200을 사용한다면 비교할 H=8 시간도 H200에서 다시 측정한다.
+시간 비교에는 GPU UUID, runtime, dtype, CPU threads, 예약 정보와 calibration 또는 replay 결과를 연결한다.
 
 ### 결과 읽기
 
 - 성공률은 train seed별 50 episodes에서 구한 뒤 3개 seed의 mean과 sample SD를 보고한다.
-- H=2−H=8 차이는 같은 train seed·scene을 짝지어 비교한다. Scene bootstrap은 해당 trained policy에 조건부인 불확실성이다.
+- H=2−H=8 차이는 같은 train seed·scene을 짝지어 비교한다. Scene bootstrap은 각 checkpoint에서 초기 scene이 달라질 때의 변동을 추정한다.
 - 생성 1회 mean·median·p95, episode당 호출 수·NFE·생성 시간 합계, control step당 비용을 함께 본다.
 - 빠르게 성공하면 episode 자체가 짧아진다. 성공 episode의 완료 step과 전체 episode 비용을 구분한다.
 - H를 바꿔도 observation history는 매 control step 갱신된다. 바뀌는 것은 policy 호출 시점이다.
-- 같은 episode seed라도 H=2에서는 생성 호출이 늘어나므로 physics time별 initial noise까지 같은 것은 아니다.
+- H=2에서는 생성 호출이 늘어나므로 같은 episode seed라도 각 control step에서 사용하는 noise가 달라질 수 있다.
 - Simulator 시간과 inference latency를 구분한다. 현재 평가는 inference 중 simulator가 기다리는 방식이다.
+
+### 완료 후 공유
+
+- 사용한 commit과 결과 폴더의 절대 경로를 공유한다.
+- `main/outputs/`의 조건별 `.meta.json`에서 완료 상태를 확인한다.
+- 오류가 있으면 해당 `main/logs/` 파일을 함께 알려준다.
+- 결과 폴더에 서로 읽기 권한을 설정한다.
 
 ### 기존 결과
 

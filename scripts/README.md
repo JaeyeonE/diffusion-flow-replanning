@@ -10,3 +10,6 @@
 | `export_handoff.py` | 학습 checkpoint를 handoff 디렉터리로 복사하고 config·normalization·metadata JSON 생성 | 같은 절 |
 | `smoke_checkpoint.py` | 임의 초기 가중치의 공식 Diffusion checkpoint로 저장·복원과 추론 연결 점검 | [checkpoint 연결 점검](../docs/implementation.md#checkpoint-연결-점검) |
 | `run_experiments.py` | `configs/*.json`의 조건 목록 출력, `--execute`로 순서대로 평가 | [configs/README.md](../configs/README.md) |
+| `prepare_replanning.py` | H=2 실험 입력 확인과 GPU별 계획 생성 | [Replanning 실행](../docs/replanning.md) |
+| `run_replanning.py` | GPU별 사전 점검과 본 평가 실행 | [Replanning 실행](../docs/replanning.md) |
+| `analyze_replanning.py` | 두 worker 결과 집계와 H별 성공률·비용 비교 | [결과 분석](../docs/replanning.md#결과-분석) |
