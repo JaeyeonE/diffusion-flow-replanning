@@ -317,7 +317,8 @@ def check_validation_banks(vdir, tasks, cache):
         info.update(validation_bank=str(path.resolve()), validation_bank_sha256=vsha)
 
 
-def check_baseline(baseline_dirs, inventory_path, manifest_path, validation_bank_dir, source_root=REPO_ROOT):
+def check_baseline(baseline_dirs, inventory_path, manifest_path, validation_bank_dir, source_root=REPO_ROOT,
+                   path_mapper=lambda path: path):
     """Select and verify the 90 reused H=8 baseline conditions. Read-only."""
     wanted = set(itertools.product(TASKS, METHODS, TRAIN_SEEDS, KS, (H_BASE,)))
     candidates = {key: [] for key in wanted}
@@ -338,7 +339,7 @@ def check_baseline(baseline_dirs, inventory_path, manifest_path, validation_bank
             try:
                 meta = read_json(mpath)
                 rc = meta["run_config"]
-                bank, bank_sha, ids = _load_bank(rc["bank"], banks)
+                bank, bank_sha, ids = _load_bank(path_mapper(rc["bank"]), banks)
                 if bank_sha != rc.get("bank_sha256"):
                     raise BlockedError(f"{mpath}: bank {rc['bank']} sha256 changed since the baseline run")
                 if bank.get("split") != "test" or bank.get("env_metadata") != meta.get("env_metadata"):
@@ -352,7 +353,7 @@ def check_baseline(baseline_dirs, inventory_path, manifest_path, validation_bank
                 am = meta.get("adapter_metadata") or {}
                 if am.get("checkpoint_sha256", rc.get("checkpoint_sha256")) != rc.get("checkpoint_sha256"):
                     raise BlockedError(f"{mpath}: adapter and run_config checkpoint sha256 differ")
-                if _checkpoint_sha(rc["checkpoint"], ckpts) != rc.get("checkpoint_sha256"):
+                if _checkpoint_sha(path_mapper(rc["checkpoint"]), ckpts) != rc.get("checkpoint_sha256"):
                     raise BlockedError(f"{mpath}: checkpoint {rc['checkpoint']} sha256 changed since the baseline run")
                 expect = {"method": method, "steps": k, "action_horizon": h, "train_seed": seed,
                           "checkpoint_sha256": rc["checkpoint_sha256"], "bank_sha256": bank_sha}
@@ -372,7 +373,7 @@ def check_baseline(baseline_dirs, inventory_path, manifest_path, validation_bank
     tasks = {}
     for (task, method, seed, k, h), (_, _, meta) in chosen.items():
         rc = meta["run_config"]
-        shared = {"bank": rc["bank"], "bank_sha256": rc["bank_sha256"], "horizon": rc["horizon"],
+        shared = {"bank": str(path_mapper(rc["bank"])), "bank_sha256": rc["bank_sha256"], "horizon": rc["horizon"],
                   "base_seed": rc["base_seed"], "device": rc["device"],
                   "env_metadata": meta["env_metadata"]}
         if tasks.setdefault(task, shared) != shared:
@@ -400,7 +401,7 @@ def check_baseline(baseline_dirs, inventory_path, manifest_path, validation_bank
     protected = {Path(source_root).resolve(), Path(validation_bank_dir).resolve(),
                  Path(inventory_path).resolve().parent, Path(manifest_path).resolve().parent,
                  *(Path(b).resolve() for b in baseline_dirs),
-                 *(Path(c).resolve().parent for c, _, _ in per_model.values())}
+                 *(Path(path_mapper(c)).resolve().parent for c, _, _ in per_model.values())}
     return {"chosen": chosen, "tasks": tasks, "models": per_model, "ignored": ignored, "inputs": inputs,
             "gpu_uuid": gpu_uuid, "source_root": str(Path(source_root).resolve()), "code_sha256": code_sha256,
             "protected": sorted(map(str, protected)), "baseline_git_commits": commits}

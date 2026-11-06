@@ -31,6 +31,8 @@ Extensions (all backward compatible; defaults reproduce the original single-root
 * timing evidence (schema_version 1) ``calibration.receipt`` may be the Can6 calibration receipt
   (unchanged +/-10% operational gate) or a ``timing_replay`` receipt for the full 18-condition
   transport H=8 same-GPU replay (see ``validate_timing_replay_receipt``).
+* ``baseline_role=current_environment`` declares a fresh H8 primary baseline. Timing requires
+  a ``same_environment`` receipt that verifies all H8 and H2 outputs against one runtime profile.
 """
 import argparse
 import csv
@@ -99,6 +101,9 @@ EVIDENCE_LIMITATION = ("Timing evidence paths and SHA-256 hashes establish artif
 CAN6_GATE = "can6_operational_calibration"
 
 ANALYSIS_PURPOSES = ("primary", "timing")
+BASELINE_ROLES = ("historical", "current_environment")
+SAME_ENVIRONMENT_STAGE = "same_environment"
+SAME_ENVIRONMENT_GATE = "full_same_environment_h8_h2"
 SUCCESS_RATE_ROLES = {"primary": "primary", "timing": "timing_reference_descriptive_only"}
 SUCCESS_RATE_NOTES = {
     "primary": "Success rates are the primary H2 vs H8 comparison; H=8 is the historical baseline "
@@ -871,6 +876,96 @@ def _cpu_affinity(side):
     return None, True
 
 
+def validate_same_environment_receipt(doc, sides, evidence_sides, tasks=TASK_NAMES):
+    """Verify every fresh H8/H2 result against its receipt and shared runtime profile.
+
+    Each check identifies one task/method/train_seed/steps/action_horizon condition, its
+    50 episodes, checkpoint/bank hashes, and the actual JSONL/meta hashes. This is an
+    artifact audit; GPU exclusivity remains a declaration, not continuous load telemetry.
+    """
+    if not isinstance(doc, dict):
+        return ["same_environment receipt is not a JSON object"], []
+    reasons, checks, seen = [], [], []
+    if doc.get("stage") != SAME_ENVIRONMENT_STAGE:
+        reasons.append("same_environment receipt stage mismatch")
+    if doc.get("experiment_id") != "1106_replanning-h200":
+        reasons.append("same_environment receipt experiment_id mismatch")
+    if doc.get("pass") is not True or doc.get("error") is not None:
+        reasons.append("same_environment receipt must pass without an error")
+    if not _nonempty_str(doc.get("created_at")):
+        reasons.append("same_environment receipt created_at missing")
+    digest = doc.get("plan_sha256")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+        reasons.append("same_environment receipt plan_sha256 malformed")
+    profile = doc.get("profile")
+    if not isinstance(profile, dict):
+        reasons.append("same_environment receipt profile missing")
+        profile = {}
+    profile_rt = profile.get("runtime")
+    if not isinstance(profile_rt, dict) or any(not _nonempty_str(profile_rt.get(k))
+                                              for k in RUNTIME_VERSION_KEYS):
+        reasons.append("same_environment profile runtime versions missing")
+        profile_rt = {}
+    affinity, malformed = _cpu_affinity(profile)
+    if affinity is None or malformed:
+        reasons.append("same_environment profile cpu_affinity missing or malformed")
+    if not _nonempty_str(profile.get("gpu_uuid")):
+        reasons.append("same_environment profile gpu_uuid missing")
+    for label in ("baseline", "new"):
+        side = evidence_sides.get(label, {})
+        if side.get("gpu_uuid") != profile.get("gpu_uuid"):
+            reasons.append(f"{label}: GPU UUID differs from same_environment profile")
+        if side.get("cpu_affinity") != affinity:
+            reasons.append(f"{label}: cpu_affinity differs from same_environment profile")
+        side_rt = side.get("runtime") or {}
+        if not isinstance(side_rt, dict) or any(side_rt.get(k) != profile_rt.get(k)
+                                              for k in RUNTIME_VERSION_KEYS):
+            reasons.append(f"{label}: runtime differs from same_environment profile")
+    raw = doc.get("checks")
+    if not isinstance(raw, list):
+        return reasons + ["same_environment receipt checks must be a list"], checks
+    expected = set(itertools.product(tasks, METHODS, TRAIN_SEEDS, STEPS, (NEW_H, BASE_H)))
+    for i, check in enumerate(raw):
+        label = f"same_environment check {i}"
+        if not isinstance(check, dict):
+            reasons.append(f"{label} is not an object")
+            continue
+        fields = ("task", "method", "train_seed", "steps", "action_horizon")
+        key = tuple(check.get(k) for k in fields)
+        if (not all(isinstance(x, str) for x in key[:2])
+                or not all(_is_int(x) for x in key[2:]) or key not in expected):
+            reasons.append(f"{label}: condition outside selected matrix")
+            continue
+        seen.append(key)
+        cond = sides.get(key[-1], {}).get(key[:-1])
+        before = len(reasons)
+        if cond is None or not cond["valid"] or cond.get("source") != "main":
+            reasons.append(f"{label}: no valid main output for {key}")
+            continue
+        if not _is_int(check.get("episodes")) or check["episodes"] != 50 or len(cond["records"]) != 50:
+            reasons.append(f"{label}: exactly 50 episodes required")
+        for field in ("checkpoint_sha256", "bank_sha256"):
+            if not _nonempty_str(check.get(field)) or check[field] != cond["meta"]["run_config"].get(field):
+                reasons.append(f"{label}: {field} differs from loaded run_config")
+        for field, path in (("jsonl_sha256", cond["path"]), ("meta_sha256", cond["path"] + ".meta.json")):
+            digest = check.get(field)
+            try:
+                actual = _sha256_file(path)
+            except OSError as exc:
+                reasons.append(f"{label}: cannot hash {path}: {exc}")
+                continue
+            if not isinstance(digest, str) or actual != digest.lower():
+                reasons.append(f"{label}: {field} mismatch for {path}")
+        runtime = cond["meta"]["runtime"]
+        if any(runtime.get(k) != profile_rt.get(k) for k in RUNTIME_VERSION_KEYS):
+            reasons.append(f"{label}: runtime differs from same_environment profile")
+        if len(reasons) == before:
+            checks.append({**dict(zip(fields, key)), "episodes": 50, "path": cond["path"], "verified": True})
+    if len(raw) != len(expected) or len(set(seen)) != len(seen) or set(seen) != expected:
+        reasons.append(f"same_environment checks must be exactly the {len(expected)} unique H8/H2 conditions")
+    return reasons, checks
+
+
 def _evidence_side_errors(label, side, conds, base_dir):
     reasons = []
     gpu, rt, dtype, threads = side.get("gpu_uuid"), side.get("runtime"), side.get("dtype"), side.get("cpu_threads")
@@ -907,7 +1002,7 @@ def _evidence_side_errors(label, side, conds, base_dir):
     return reasons
 
 
-def validate_timing_evidence(path, sides, tasks=TASK_NAMES, analysis_purpose="primary"):
+def validate_timing_evidence(path, sides, tasks=TASK_NAMES, analysis_purpose="primary", baseline_role="historical"):
     """Validate an explicit timing-evidence JSON (schema_version 1) against the loaded sidecars.
 
     {"schema_version": 1,
@@ -921,6 +1016,8 @@ def validate_timing_evidence(path, sides, tasks=TASK_NAMES, analysis_purpose="pr
     ``validate_timing_replay_receipt``). H=8 timing_replay outputs can only be validated by a
     timing_replay receipt, and a timing_replay receipt only validates timing_replay outputs.
     ``cpu_affinity`` is optional declared provenance: recorded and warned about, never a failure.
+    With baseline_role "current_environment", only a "same_environment" receipt is accepted;
+    its shared runtime profile and CPU affinity must match both evidence sides.
 
     Paths resolve relative to the evidence JSON. Hashes establish artifact identity only, not the truth
     of the declarations. Only a valid explicit file can permit an official cross-H latency comparison.
@@ -975,7 +1072,16 @@ def validate_timing_evidence(path, sides, tasks=TASK_NAMES, analysis_purpose="pr
         receipt = _read_json(receipt_path, reasons)
         if receipt is not None:
             base_valid = [c for c in sides.get(BASE_H, {}).values() if c["valid"]]
-            if isinstance(receipt, dict) and receipt.get("stage") == TIMING_REPLAY_STAGE:
+            if isinstance(receipt, dict) and receipt.get("stage") == SAME_ENVIRONMENT_STAGE:
+                cal_reasons, checks = validate_same_environment_receipt(receipt, sides, found, tasks)
+                if baseline_role != "current_environment" or analysis_purpose != "primary":
+                    cal_reasons.append("same_environment receipt requires --baseline-role current_environment "
+                                       "and --analysis-purpose primary")
+                info["calibration"] = {"gate": SAME_ENVIRONMENT_GATE,
+                                       "kind": "full fresh H8/H2 result audit on one runtime profile",
+                                       "equivalence_established": False,
+                                       "historical_latency_match_required": False}
+            elif isinstance(receipt, dict) and receipt.get("stage") == TIMING_REPLAY_STAGE:
                 cal_reasons, checks = validate_timing_replay_receipt(receipt, sides, tasks, analysis_purpose)
                 info["calibration"] = {"gate": TIMING_REPLAY_GATE, "kind": TIMING_REPLAY_KIND,
                                        "equivalence_established": False,
@@ -986,6 +1092,9 @@ def validate_timing_evidence(path, sides, tasks=TASK_NAMES, analysis_purpose="pr
                     cal_reasons.append("baseline H8 includes timing_replay outputs; only a timing_replay "
                                        "receipt can validate them")
                 info["calibration"] = {"gate": CAN6_GATE, "kind": CALIBRATION_KIND}
+            if baseline_role == "current_environment" and (not isinstance(receipt, dict)
+                                                          or receipt.get("stage") != SAME_ENVIRONMENT_STAGE):
+                cal_reasons.append("current_environment requires a same_environment receipt")
             info["calibration"].update(passed=not cal_reasons, reasons=cal_reasons, checks=checks)
             reasons += cal_reasons
     info["valid"] = not reasons
@@ -1037,7 +1146,7 @@ def _aggregate_paired(rows, fields):
 # ---------------------------------------------------------------- analysis
 
 def analyze(new_results, baseline_results, expected_episodes=50, n_boot=10000, bootstrap_seed=0,
-            timing_evidence=None, tasks=None, analysis_purpose="primary"):
+            timing_evidence=None, tasks=None, analysis_purpose="primary", baseline_role="historical"):
     """Audit + analysis report (dict). Paired numbers only when the audit is complete; latency
     differences only when, in addition, ``timing_evidence`` (a JSON path) validates and exactly one
     new-results root is supplied.
@@ -1046,11 +1155,16 @@ def analyze(new_results, baseline_results, expected_episodes=50, n_boot=10000, b
     baseline_results: one root. tasks: None (all 5) or a unique subset of TASK_NAMES.
     analysis_purpose: "primary" (timing_replay never read) or "timing" (H=8 timing_replay accepted;
     success rates labelled timing_reference_descriptive_only).
+    baseline_role: "historical" (default) or "current_environment" (fresh H8 primary baseline).
     """
     if not _is_int(expected_episodes) or expected_episodes < 1:
         raise ValueError("expected_episodes must be a positive integer")
     if analysis_purpose not in ANALYSIS_PURPOSES:
         raise ValueError(f"analysis_purpose must be one of {ANALYSIS_PURPOSES}, got {analysis_purpose!r}")
+    if baseline_role not in BASELINE_ROLES:
+        raise ValueError(f"baseline_role must be one of {BASELINE_ROLES}, got {baseline_role!r}")
+    if baseline_role == "current_environment" and analysis_purpose != "primary":
+        raise ValueError("current_environment baseline requires primary analysis")
     tasks = normalize_tasks(tasks)
     new_roots = normalize_new_roots(new_results)
     multi_root = len(new_roots) > 1
@@ -1130,7 +1244,8 @@ def analyze(new_results, baseline_results, expected_episodes=50, n_boot=10000, b
         row["success_rate_per_seed"] = [c["stats"]["success_rate"] for c in conds] if ok else None
         aggregate.append(row)
 
-    evidence = validate_timing_evidence(timing_evidence, sides, tasks=tasks, analysis_purpose=analysis_purpose)
+    evidence = validate_timing_evidence(timing_evidence, sides, tasks=tasks, analysis_purpose=analysis_purpose,
+                                        baseline_role=baseline_role)
     paired, latency_reasons = [], {f"timing evidence: {r}" for r in evidence["reasons"]}
     if multi_root:  # conservative guard: one evidence file cannot cover several GPU workers
         latency_reasons.add(MULTI_ROOT_LATENCY_REASON)
@@ -1170,12 +1285,30 @@ def analyze(new_results, baseline_results, expected_episodes=50, n_boot=10000, b
     official_sr = status == "complete" and analysis_purpose == "primary"
     gate = evidence["calibration"]["gate"] if official_latency and evidence["calibration"] else None
     base_valid = [c for c in sides[BASE_H].values() if c["valid"]]
+    current_environment = baseline_role == "current_environment"
+    limitations = list(LIMITATIONS)
+    if current_environment:
+        limitations = [s for s in limitations if not s.startswith(("Baseline H=8 results are reused",
+                                                                  "A timing_replay receipt",
+                                                                  "Wall-clock latency on a shared GPU",
+                                                                  EVIDENCE_LIMITATION))]
+        limitations.append("Cross-H latency requires an explicit timing-evidence file with matching artifact "
+                           "hashes, shared GPU UUID/runtime/CPU affinity, and exclusive=true declarations. "
+                           "The same_environment receipt checks every H8 and H2 output against that profile.")
+        limitations.append(EVIDENCE_LIMITATION)
+        limitations.append("H=8 and H=2 are newly evaluated under the declared shared runtime profile. "
+                           "The audit checks metadata and artifact identity; unrecorded environment and "
+                           "concurrent CPU/GPU load differences remain possible.")
     return {
-        "analysis": ("replanning H2 vs H8 (offline, observational reuse of H8 baseline)"
+        "analysis": ("replanning H2 vs H8 (fresh H8/H2 evaluation in the current environment)"
+                     if current_environment else "replanning H2 vs H8 (offline, observational reuse of H8 baseline)"
                      if analysis_purpose == "primary" else
                      "replanning H2 vs H8 timing reference (offline; success rates descriptive only)"),
         "analysis_purpose": analysis_purpose,
-        "success_rate_role": sr_role, "success_rate_note": SUCCESS_RATE_NOTES[analysis_purpose],
+        "baseline_role": baseline_role,
+        "success_rate_role": sr_role,
+        "success_rate_note": ("Success rates compare fresh H2 and H8 results; H8 is the primary baseline "
+                              "for the current environment." if current_environment else SUCCESS_RATE_NOTES[analysis_purpose]),
         "status": status, "official_comparison": official_sr, "official_success_rate_comparison": official_sr,
         "official_latency_comparison": official_latency,
         "latency_gate": gate,
@@ -1185,7 +1318,8 @@ def analyze(new_results, baseline_results, expected_episodes=50, n_boot=10000, b
         "paired_status": "computed" if status == "complete" else
                          f"not computed: audit status is {status}; no paired deltas reported",
         "timing_evidence": evidence,
-        "baseline_h8": {"role": BASELINE_H8_ROLES[analysis_purpose],
+        "baseline_h8": {"role": ("fresh H8 primary success-rate reference in the current environment"
+                                  if current_environment else BASELINE_H8_ROLES[analysis_purpose]),
                         "timing_replay_outputs": "accepted" if analysis_purpose == "timing" else "excluded",
                         "valid_conditions_by_source": {
                             src: sum(c.get("source") == src for c in base_valid) for src in ("main", "timing_replay")}},
@@ -1193,7 +1327,7 @@ def analyze(new_results, baseline_results, expected_episodes=50, n_boot=10000, b
                                    else [str(r) for r in new_roots]),
                    "new_results_roots": [str(r) for r in new_roots],
                    "baseline_results": str(baseline_results),
-                   "tasks": list(tasks), "analysis_purpose": analysis_purpose,
+                   "tasks": list(tasks), "analysis_purpose": analysis_purpose, "baseline_role": baseline_role,
                    "expected_episodes": expected_episodes, "n_boot": n_boot, "bootstrap_seed": bootstrap_seed,
                    "timing_evidence": None if timing_evidence is None else str(timing_evidence)},
         "design": {"tasks": list(tasks), "methods": list(METHODS), "train_seeds": list(TRAIN_SEEDS),
@@ -1208,7 +1342,7 @@ def analyze(new_results, baseline_results, expected_episodes=50, n_boot=10000, b
                   "design_mismatches": design_problems, "notes": notes,
                   "cross_root_duplicates": cross_root_dups, "excluded_timing_replay_files": excluded},
         "per_seed": per_seed, "aggregate": aggregate, "paired": paired,
-        "warnings": warnings, "limitations": LIMITATIONS,
+        "warnings": warnings, "limitations": limitations,
     }
 
 
@@ -1262,15 +1396,20 @@ def main(argv=None):
     p.add_argument("--analysis-purpose", choices=ANALYSIS_PURPOSES, default="primary",
                    help="primary: historical H8, timing_replay never read; timing: success rates are "
                         "descriptive timing references only, H8 timing_replay outputs accepted")
+    p.add_argument("--baseline-role", choices=BASELINE_ROLES, default="historical",
+                   help="current_environment: fresh H8 primary baseline with a same_environment receipt")
     a = p.parse_args(argv)
     try:
         tasks = normalize_tasks(a.tasks)
         new_results = a.new_results[0] if len(a.new_results) == 1 else a.new_results
         normalize_new_roots(new_results)
+        if a.baseline_role == "current_environment" and a.analysis_purpose != "primary":
+            raise ValueError("current_environment baseline requires primary analysis")
     except ValueError as exc:
         p.error(str(exc))
     report = analyze(new_results, a.baseline_results, a.expected_episodes, a.n_boot, a.bootstrap_seed,
-                     timing_evidence=a.timing_evidence, tasks=list(tasks), analysis_purpose=a.analysis_purpose)
+                     timing_evidence=a.timing_evidence, tasks=list(tasks), analysis_purpose=a.analysis_purpose,
+                     baseline_role=a.baseline_role)
     paths = write_outputs(report, a.output_dir)
     audit = report["audit"]
     print(f"purpose: {report['analysis_purpose']} (success rate role: {report['success_rate_role']}); "

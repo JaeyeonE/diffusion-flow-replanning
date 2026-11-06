@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: jyheo-replanning-h200
+  namespace: aga
+  labels:
+    owner: jyheo
+    project: diffusion-flow-replanning
+spec:
+  restartPolicy: Never
+  nodeSelector:
+    kubernetes.io/hostname: gpuh200-01
+  securityContext:
+    runAsUser: 1026
+    runAsGroup: 1026
+  volumes:
+    - name: home
+      persistentVolumeClaim:
+        claimName: aga-pvc
+    - name: shm
+      emptyDir:
+        medium: Memory
+        sizeLimit: 4Gi
+  containers:
+    - name: evaluation
+      image: login.local:8888/ost-hub/cuda12.1-pytorch2.3-py3.10:2024-05-01
+      imagePullPolicy: IfNotPresent
+      workingDir: /home/aga
+      command: ["/bin/sh", "-c"]
+      args: ["sleep infinity"]
+      securityContext:
+        allowPrivilegeEscalation: false
+      env:
+        - name: NVIDIA_DRIVER_CAPABILITIES
+          value: compute,utility,graphics
+        - name: OMP_NUM_THREADS
+          value: "4"
+        - name: MKL_NUM_THREADS
+          value: "4"
+        - name: OPENBLAS_NUM_THREADS
+          value: "1"
+        - name: NVIDIA_TF32_OVERRIDE
+          value: "0"
+      resources:
+        requests:
+          cpu: "4"
+          memory: 16Gi
+          nvidia.com/gpu: "1"
+        limits:
+          cpu: "4"
+          memory: 32Gi
+          nvidia.com/gpu: "1"
+      volumeMounts:
+        - name: home
+          mountPath: /home/aga
+        - name: shm
+          mountPath: /dev/shm

@@ -4,6 +4,7 @@
 
 | 파일 | 역할 | 예시 |
 | --- | --- | --- |
+| `h200_replanning.py` | H200 환경 기록, H8·H2 평가와 결과 분석 | [H200 실행](../docs/h200.md) |
 | `setup_env.sh` | Linux GPU 서버에 `.venv` 생성, 패키지 설치, 선택적으로 Can 데이터 다운로드, `logs/`에 기록 | [서버 설치](../docs/implementation.md#서버-설치) |
 | `example_generate.py` | `policy_models`로 고정 입력에서 K=4 action 생성, `--reference`로 재현 확인 | [실행 순서](../docs/policy_inference.md#실행-순서) |
 | `train_policy.py` | Diffusion(`diffusion_policy`)·Flow(`flow_policy`)를 공통 설정으로 학습 | [학습과 전달 파일 생성](../docs/policy_inference.md#학습과-전달-파일-생성) |

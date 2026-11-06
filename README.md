@@ -7,14 +7,15 @@ Diffusion과 Flow Matching에서 sampling step과 replanning 간격이 성공률
 
 ### 현재 실험
 
-기존 checkpoint로 K=1·4·16, H=2·8을 비교한다. H=2를 새로 평가하고 기존 H=8 결과를 성공률 baseline으로 사용한다.
+기존 checkpoint로 K=1·4·16, H=2·8을 비교한다. H200 한 장에서 두 H를 평가해 성공률과 실제 생성 비용을 측정한다.
 
-| 담당 | GPU | 작업 | 예상 시간 |
-| --- | --- | --- | --- |
-| dvkim | AGA01 GPU 0 | Transport H=2 평가와 H=8 시간 재측정 | 약 13시간 |
-| jyheo | AGA01 GPU 1 | Can·Square·Lift·ToolHang H=2 평가와 결과 분석 | 약 9시간 |
+| 단계 | 내용 | Episode 수 |
+| --- | --- | ---: |
+| Validation | 두 H의 action 실행 간격과 NFE 확인 | 180 |
+| Reference | H=8 평가 | 4,500 |
+| Main | H=2 평가 | 4,500 |
 
-**[실행 안내](docs/replanning.md)**에 담당별 설정, tmux 실행, 결과 경로를 정리했다. 시간은 기존 실행 로그에 따른 추정치다.
+**[H200 실행 안내](docs/h200.md)**에 파일 이전, 환경 확인, 단계별 실행과 분석 방법을 정리했다. 실행 시간은 H200의 초기 측정으로 추정한다.
 
 ### 설치
 
@@ -60,7 +61,7 @@ git submodule update --init --recursive
 | `videos/` | 시연 재생과 비교 영상 | `smoke --video`, `evaluate --video-dir` |
 | `logs/` | 설치 로그와 패키지 목록 | `scripts/setup_env.sh` |
 
-현재 H=2 실험 결과는 각 계정의 `~/research/1105_replanning-budget/`에 저장한다. 초기 scene과 기존 H=8 결과는 `/home/jyheo/research/1102_sampling-budget-multitask/`를 참조한다.
+H200 실험 결과는 `/home/aga/jyheo/research/1106_replanning-h200/`에 저장한다. Checkpoint와 초기 scene은 원본 hash와 대조한 복사본을 사용한다.
 
 ### 테스트
 
@@ -75,7 +76,8 @@ python -m unittest discover -s tests -v
 
 | 목적 | 문서 |
 | --- | --- |
-| GPU별 평가 실행 | [Replanning 실험](docs/replanning.md) |
+| H200 평가 실행 | [H200 실험](docs/h200.md) |
+| AGA01 실행 설정 | [AGA01 Replanning 실험](docs/replanning.md) |
 | Task별 학습과 checkpoint 전달 | [학습 안내](docs/multitask_training.md) |
 | 데이터 확인과 단일 rollout | [평가 CLI](docs/implementation.md#jyheo-실행-순서) |
 | 환경과 dependency | [Setup](docs/setup.md) |

@@ -1,5 +1,7 @@
 # 평가 조건 설정
 
+`jyheo-replanning-h200.yaml`은 AIGS에서 H200 한 장을 요청하는 pod manifest다. [H200 실행 안내](../docs/h200.md)에 사용 방법을 정리했다.
+
 `can_eval.json`은 checkpoint 6개에 K 6개와 H=8을 적용하는 기본 계획이다. 총 36조건이며, test bank가 50개 장면이면 1,800 episode다.
 
 ```bash
