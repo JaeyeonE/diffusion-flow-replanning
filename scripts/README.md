@@ -5,6 +5,7 @@
 | 파일 | 역할 | 예시 |
 | --- | --- | --- |
 | `h200_replanning.py` | H200 환경 기록, H8·H2 평가와 결과 분석 | [H200 실행](../docs/h200.md) |
+| `hawk_replanning.py` | Hawk 제출 전 점검, Slurm worker 실행, 진행 확인, worker별·전체 분석 | [Hawk 실행](../docs/hawk.md) |
 | `setup_env.sh` | Linux GPU 서버에 `.venv` 생성, 패키지 설치, 선택적으로 Can 데이터 다운로드, `logs/`에 기록 | [서버 설치](../docs/implementation.md#서버-설치) |
 | `example_generate.py` | `policy_models`로 고정 입력에서 K=4 action 생성, `--reference`로 재현 확인 | [실행 순서](../docs/policy_inference.md#실행-순서) |
 | `train_policy.py` | Diffusion(`diffusion_policy`)·Flow(`flow_policy`)를 공통 설정으로 학습 | [학습과 전달 파일 생성](../docs/policy_inference.md#학습과-전달-파일-생성) |
@@ -21,6 +22,8 @@ Replanning 관련 네 파일은 실행 진입점만 담는다. 구현은 `experi
 | --- | --- |
 | `prepare_replanning.py`, `run_replanning.py` | `experiment_tools/aga/` (`stages`, `plan`, `launch`) |
 | `h200_replanning.py` | `experiment_tools/h200/` (`stages`, `profile`, `plan`, `launch`, `report`, `cli`) |
+| `hawk_replanning.py` | `experiment_tools/hawk/` (`stages`, `config`, `slurm`, `profile`, `worker`, `report`, `cli`) |
+| 두 진입점의 공통 실행 엔진 | `experiment_tools/paired/` (`spec`, `plan`, `launch`, `report`) |
 | `analyze_replanning.py` | `experiment_tools/analysis/` (기존 `policy_study.replanning_metrics` import 경로 유지) |
 
 공통 task·method·seed·K·H·episode 설정은 `experiment_tools/design.py` 한 곳에서 정의한다.

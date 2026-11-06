@@ -7,7 +7,7 @@ Diffusion과 Flow Matching에서 sampling step과 replanning 간격이 성공률
 
 ### 현재 실험
 
-기존 checkpoint로 K=1·4·16, H=2·8을 비교한다. H200 한 장에서 두 H를 평가해 성공률과 실제 생성 비용을 측정한다.
+기존 checkpoint로 K=1·4·16, H=2·8을 비교한다. Hawk의 A100 40GB 두 장을 Slurm job 하나로 사용한다. 각 task의 두 H는 같은 GPU에서 평가한다.
 
 | 단계 | 내용 | Episode 수 |
 | --- | --- | ---: |
@@ -15,7 +15,7 @@ Diffusion과 Flow Matching에서 sampling step과 replanning 간격이 성공률
 | Reference | H=8 평가 | 4,500 |
 | Main | H=2 평가 | 4,500 |
 
-**[H200 실행 안내](docs/h200.md)**에 파일 이전, 환경 확인, 단계별 실행과 분석 방법을 정리했다. 실행 시간은 H200의 초기 측정으로 추정한다.
+**[Hawk 실행 안내](docs/hawk.md)**에 파일 준비, 환경 확인, job 제출과 분석 방법을 정리했다. Can·Square·Lift·ToolHang과 Transport를 두 worker에 나누고, 소요 시간은 초기 평가의 실측으로 추정한다.
 
 ### 설치
 
@@ -39,7 +39,7 @@ git submodule update --init --recursive
 | --- | --- |
 | [policy_models/](policy_models/README.md) | Diffusion·Flow checkpoint loader와 action 생성 함수 |
 | [policy_study/](policy_study/README.md) | task 정의, adapter, simulator rollout, 지표 계산 |
-| [experiment_tools/](experiment_tools/README.md) | 공통 실험 설정, AGA·H200 평가 실행과 결과 분석 |
+| [experiment_tools/](experiment_tools/README.md) | 공통 실험 설정, 서버별 평가 실행과 결과 분석 |
 | [configs/](configs/README.md) | task별 checkpoint·K·H·seed 평가 설정 |
 | [scripts/](scripts/README.md) | 환경 설치, 데이터 준비, 학습, checkpoint export, 평가 실행 |
 | [templates/](templates/README.md) | 모델 전달에 쓸 JSON 양식 |
@@ -62,7 +62,7 @@ git submodule update --init --recursive
 | `videos/` | 시연 재생과 비교 영상 | `smoke --video`, `evaluate --video-dir` |
 | `logs/` | 설치 로그와 패키지 목록 | `scripts/setup_env.sh` |
 
-H200 실험 결과는 `/home/aga/jyheo/research/1106_replanning-h200/`에 저장한다. Checkpoint와 초기 scene은 원본 hash와 대조한 복사본을 사용한다.
+Hawk 실험 결과는 config의 `experiment_dir` 아래 `worker0/`, `worker1/`에 저장한다. Checkpoint와 초기 scene은 원본 hash와 대조한 복사본을 사용한다.
 
 ### 테스트
 
@@ -77,7 +77,8 @@ python -m unittest discover -s tests -v
 
 | 목적 | 문서 |
 | --- | --- |
-| H200 평가 실행 | [H200 실험](docs/h200.md) |
+| Hawk Slurm 평가 실행 | [Hawk 실험](docs/hawk.md) |
+| H200 단일 GPU 실행 | [H200 실행](docs/h200.md) |
 | AGA01 실행 설정 | [AGA01 Replanning 실험](docs/replanning.md) |
 | Task별 학습과 checkpoint 전달 | [학습 안내](docs/multitask_training.md) |
 | 데이터 확인과 단일 rollout | [평가 CLI](docs/implementation.md#jyheo-실행-순서) |

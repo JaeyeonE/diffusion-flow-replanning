@@ -18,4 +18,5 @@ policy-study = "policy_study.cli:main"
 
 [tool.setuptools]
 packages = ["policy_study", "policy_models", "experiment_tools", "experiment_tools.aga",
-            "experiment_tools.h200", "experiment_tools.analysis"]
+            "experiment_tools.paired", "experiment_tools.h200", "experiment_tools.hawk",
+            "experiment_tools.analysis"]

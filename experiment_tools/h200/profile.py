@@ -11,9 +11,8 @@ import subprocess
 
 from ..common import BlockedError
 from ..design import FIXED_ENV
-from ..evaluation import RUNTIME_KEYS, runtime_probe
-
-VERSIONS = RUNTIME_KEYS + ("h5py",)
+from ..evaluation import runtime_probe
+from ..paired.spec import VERSIONS
 TORCH_PROBE = '''
 import torch
 v.update(cuda=torch.version.cuda, cudnn=torch.backends.cudnn.version(),

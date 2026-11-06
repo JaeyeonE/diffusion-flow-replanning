@@ -10,6 +10,7 @@ python -m unittest discover -s tests -v
 | --- | --- |
 | `test_h200_replanning.py` | H200 전체 matrix, 경로 이전, 원본 hash, 실행 환경, 단계별 실행과 분석 통합, 이전 계획 구성과의 동치 |
 | `test_h200_metrics.py` | H200 H8 baseline과 실제 결과 hash·GPU·runtime·CPU affinity의 일치 |
+| `test_hawk_replanning.py` | Hawk worker 분담과 전체 조건 수, GPU family·UUID, Slurm 환경·`scontrol` 만료 시각, config 경로 안전성, worker 실행·재개·lock, worker별 receipt와 분석 범위, 전체 성공률 집계 |
 | `test_handoff.py` | EMA 로딩, 행동 선택·역변환, reset 재현, 실제 NFE와 sampler 시간 입력 |
 | `test_evaluation.py` | 가짜 환경과 adapter로 관측 history, action 정렬, NFE, episode 기록 확인 |
 | `test_boundaries.py` | plugin 출력 검사, simulator 오류, 영상 저장 오류, Diffusion queue와 NFE 계측 |
@@ -20,9 +21,15 @@ python -m unittest discover -s tests -v
 | `test_replanning.py` | H=2 평가 조건, 입력 hash, stage별 실행 순서, 중단 후 재개, GPU 할당 기간 검사 |
 | `test_replanning_metrics.py` | H=2·H=8 결과 연결, seed별 성공률·비용 집계, paired 비교, 시간 측정 근거 검사 |
 
-2026-11-06 리팩토링 검증에서는 170개가 통과했고, robomimic·h5py 등 dependency가 필요한 9개는 건너뛰었다. H200 실행 테스트 23개와 분석 테스트 6개를 포함한다. Synthetic input과 fake evaluator로 전체 흐름을 확인하고, 기존 계획·profile probe·분석 결과와 일치하는지 대조했다.
+2026-11-06 검증 결과다. Synthetic input과 fake evaluator로 계획 생성부터 결과 분석까지 확인했다.
 
-로컬 검증은 Python 3.12에서 수행했다. Wheel 생성과 외부 폴더에서의 import를 확인했으며, 실제 설치 대상인 Python 3.10·3.11 환경과 GPU 실행은 pod에서 검증한다.
+| 환경 | 검사 | 결과 |
+| --- | --- | --- |
+| Mac, Python 3.12 | 전체 테스트 | 196 pass, dependency 부재로 9 skip |
+| Hawk, Python 3.11.18 | Hawk 실행·분석 테스트 | 26 pass |
+| Hawk, Python 3.11.18 | Package import, CPU tensor 연산, `pip check`, 프로젝트 설치 | 통과 |
+
+GPU runtime과 실제 rollout은 Slurm 할당 후 validation에서 확인한다.
 
 torch가 필요한 테스트는 torch가 없으면 건너뛴다. 검증 결과는 [검증 상태](../docs/implementation.md#검증-상태)에 정리한다.
 

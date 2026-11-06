@@ -1,8 +1,9 @@
 """Timing evidence: the explicit evidence file and the receipt it pins.
 
 The receipt is one of: the Can6 calibration receipt (AGA single_gpu/gpu1_other), the full
-transport H=8 timing_replay receipt (AGA gpu0_transport) or the same_environment receipt of the
-fresh H200 H8/H2 run. Hashes establish artifact identity only, never the truth of declarations.
+transport H=8 timing_replay receipt (AGA gpu0_transport) or the same_environment receipt of a
+fresh H8/H2 run (H200, or one Hawk worker for exactly its task subset). Hashes establish
+artifact identity only, never the truth of declarations.
 """
 import hashlib
 import itertools
@@ -13,7 +14,12 @@ import re
 from ..design import (EPISODES, H_BASE as BASE_H, H_NEW as NEW_H, KS as STEPS, METHODS, TASKS as TASK_NAMES,
                       TRAIN_SEEDS)
 from ..h200.stages import EXPERIMENT_ID as SAME_ENVIRONMENT_EXPERIMENT_ID
+from ..hawk.stages import EXPERIMENT_ID as HAWK_EXPERIMENT_ID, WORKERS as HAWK_WORKERS
 from .schema import RUNTIME_VERSION_KEYS, is_finite_number, is_int, nonempty_str, read_json
+
+# Supported same_environment identities: experiment id -> None (single root, no worker identity)
+# or {worker: task subset}; a worker receipt is valid only for exactly its own task subset.
+SAME_ENVIRONMENT_IDENTITIES = {SAME_ENVIRONMENT_EXPERIMENT_ID: None, HAWK_EXPERIMENT_ID: HAWK_WORKERS}
 
 TIMING_EVIDENCE_SIDES = (("baseline", BASE_H), ("new", NEW_H))
 CALIBRATION_TASK = "can"
@@ -224,6 +230,29 @@ def cpu_affinity(side):
     return None, True
 
 
+def same_environment_identity_errors(doc, tasks):
+    """Experiment id must be supported; a worker identity must name a known worker and cover
+    exactly that worker's task subset, which must also be the analysed task selection."""
+    experiment = doc.get("experiment_id")
+    if not isinstance(experiment, str) or experiment not in SAME_ENVIRONMENT_IDENTITIES:
+        return ["same_environment receipt experiment_id mismatch"]
+    workers = SAME_ENVIRONMENT_IDENTITIES[experiment]
+    if workers is None:
+        if "worker" in doc or "tasks" in doc:
+            return ["same_environment receipt carries a worker identity its experiment does not define"]
+        return []
+    worker = doc.get("worker")
+    if not isinstance(worker, str) or worker not in workers:
+        return [f"same_environment receipt worker {worker!r} unknown for {experiment}"]
+    expected, errors = list(workers[worker]), []
+    if doc.get("tasks") != expected:
+        errors.append(f"same_environment receipt tasks differ from the {worker} task subset {expected}")
+    if list(tasks) != expected:
+        errors.append(f"same_environment receipt of {worker} covers exactly {expected}; analysis tasks are "
+                      f"{list(tasks)}")
+    return errors
+
+
 def validate_same_environment_receipt(doc, sides, evidence_sides, tasks=TASK_NAMES):
     """Verify every fresh H8/H2 result against its receipt and shared runtime profile.
 
@@ -236,8 +265,7 @@ def validate_same_environment_receipt(doc, sides, evidence_sides, tasks=TASK_NAM
     reasons, checks, seen = [], [], []
     if doc.get("stage") != SAME_ENVIRONMENT_STAGE:
         reasons.append("same_environment receipt stage mismatch")
-    if doc.get("experiment_id") != SAME_ENVIRONMENT_EXPERIMENT_ID:
-        reasons.append("same_environment receipt experiment_id mismatch")
+    reasons += same_environment_identity_errors(doc, tasks)
     if doc.get("pass") is not True or doc.get("error") is not None:
         reasons.append("same_environment receipt must pass without an error")
     if not nonempty_str(doc.get("created_at")):
