@@ -17,4 +17,5 @@ sim = ["h5py", "imageio", "imageio-ffmpeg"]
 policy-study = "policy_study.cli:main"
 
 [tool.setuptools]
-packages = ["policy_study", "policy_models"]
+packages = ["policy_study", "policy_models", "experiment_tools", "experiment_tools.aga",
+            "experiment_tools.h200", "experiment_tools.analysis"]

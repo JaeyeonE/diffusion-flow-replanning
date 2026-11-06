@@ -39,6 +39,7 @@ git submodule update --init --recursive
 | --- | --- |
 | [policy_models/](policy_models/README.md) | Diffusion·Flow checkpoint loader와 action 생성 함수 |
 | [policy_study/](policy_study/README.md) | task 정의, adapter, simulator rollout, 지표 계산 |
+| [experiment_tools/](experiment_tools/README.md) | 공통 실험 설정, AGA·H200 평가 실행과 결과 분석 |
 | [configs/](configs/README.md) | task별 checkpoint·K·H·seed 평가 설정 |
 | [scripts/](scripts/README.md) | 환경 설치, 데이터 준비, 학습, checkpoint export, 평가 실행 |
 | [templates/](templates/README.md) | 모델 전달에 쓸 JSON 양식 |

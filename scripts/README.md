@@ -14,3 +14,13 @@
 | `prepare_replanning.py` | H=2 실험 입력 확인과 GPU별 계획 생성 | [Replanning 실행](../docs/replanning.md) |
 | `run_replanning.py` | GPU별 사전 점검과 본 평가 실행 | [Replanning 실행](../docs/replanning.md) |
 | `analyze_replanning.py` | 두 worker 결과 집계와 H별 성공률·비용 비교 | [결과 분석](../docs/replanning.md#결과-분석) |
+
+Replanning 관련 네 파일은 실행 진입점만 담는다. 구현은 `experiment_tools/`에 있다.
+
+| 진입점 | 구현 |
+| --- | --- |
+| `prepare_replanning.py`, `run_replanning.py` | `experiment_tools/aga/` (`stages`, `plan`, `launch`) |
+| `h200_replanning.py` | `experiment_tools/h200/` (`stages`, `profile`, `plan`, `launch`, `report`, `cli`) |
+| `analyze_replanning.py` | `experiment_tools/analysis/` (기존 `policy_study.replanning_metrics` import 경로 유지) |
+
+공통 task·method·seed·K·H·episode 설정은 `experiment_tools/design.py` 한 곳에서 정의한다.

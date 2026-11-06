@@ -10,6 +10,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_replanning_metrics import all_success, runtime, sha, write_evidence, write_runner
 from policy_study import replanning_metrics as rm
+from experiment_tools.analysis.collect import collect
 
 
 class TestSameEnvironmentMetrics(unittest.TestCase):
@@ -22,7 +23,7 @@ class TestSameEnvironmentMetrics(unittest.TestCase):
         self.sides = {}
         for h, root in ((2, self.new), (8, self.base)):
             write_runner(root, self.tasks, h=h, n=50, success_fn=all_success)
-            self.sides[h] = rm._collect(root, h, 50)[0]
+            self.sides[h] = collect(root, h, 50)[0]
         self.profile = {"gpu_uuid": "GPU-abc", "cpu_affinity": [0, 1, 2, 3],
                         "runtime": {k: runtime(2)[k] for k in rm.RUNTIME_VERSION_KEYS}}
         self.receipt = {
@@ -67,7 +68,7 @@ class TestSameEnvironmentMetrics(unittest.TestCase):
     def test_full_five_task_matrix(self):
         for h, root in ((2, self.new), (8, self.base)):
             write_runner(root, rm.TASK_NAMES[1:], h=h, n=50, success_fn=all_success)
-            self.sides[h] = rm._collect(root, h, 50)[0]
+            self.sides[h] = collect(root, h, 50)[0]
         checks = []
         for h, conds in self.sides.items():
             for (task, method, seed, k), cond in conds.items():

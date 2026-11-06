@@ -8,7 +8,7 @@ python -m unittest discover -s tests -v
 
 | 파일 | 확인 내용 |
 | --- | --- |
-| `test_h200_replanning.py` | H200 전체 matrix, 경로 이전, 원본 hash, 실행 환경, 단계별 실행과 분석 통합 |
+| `test_h200_replanning.py` | H200 전체 matrix, 경로 이전, 원본 hash, 실행 환경, 단계별 실행과 분석 통합, 이전 계획 구성과의 동치 |
 | `test_h200_metrics.py` | H200 H8 baseline과 실제 결과 hash·GPU·runtime·CPU affinity의 일치 |
 | `test_handoff.py` | EMA 로딩, 행동 선택·역변환, reset 재현, 실제 NFE와 sampler 시간 입력 |
 | `test_evaluation.py` | 가짜 환경과 adapter로 관측 history, action 정렬, NFE, episode 기록 확인 |
@@ -20,7 +20,9 @@ python -m unittest discover -s tests -v
 | `test_replanning.py` | H=2 평가 조건, 입력 hash, stage별 실행 순서, 중단 후 재개, GPU 할당 기간 검사 |
 | `test_replanning_metrics.py` | H=2·H=8 결과 연결, seed별 성공률·비용 집계, paired 비교, 시간 측정 근거 검사 |
 
-2026-11-06 로컬 검증에서는 168개가 통과했고, robomimic·h5py 등 dependency가 필요한 9개는 건너뛰었다. H200 실행 테스트 21개와 분석 테스트 6개를 포함한다. H200 검증은 synthetic input과 fake evaluator로 실행·분석 흐름을 확인한다. 실제 GPU 검증은 pod의 validation 단계에서 진행한다.
+2026-11-06 리팩토링 검증에서는 170개가 통과했고, robomimic·h5py 등 dependency가 필요한 9개는 건너뛰었다. H200 실행 테스트 23개와 분석 테스트 6개를 포함한다. Synthetic input과 fake evaluator로 전체 흐름을 확인하고, 기존 계획·profile probe·분석 결과와 일치하는지 대조했다.
+
+로컬 검증은 Python 3.12에서 수행했다. Wheel 생성과 외부 폴더에서의 import를 확인했으며, 실제 설치 대상인 Python 3.10·3.11 환경과 GPU 실행은 pod에서 검증한다.
 
 torch가 필요한 테스트는 torch가 없으면 건너뛴다. 검증 결과는 [검증 상태](../docs/implementation.md#검증-상태)에 정리한다.
 
