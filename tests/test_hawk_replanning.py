@@ -33,22 +33,25 @@ UUIDS = {"worker0": "GPU-0a0a0a0a-1111-2222-3333-444444444444",
          "worker1": "GPU-1b1b1b1b-5555-6666-7777-888888888888"}
 CPUS = {"worker0": [0, 1, 2, 3], "worker1": [4, 5, 6, 7]}
 LIMIT = "1-12:00:00"
+# neutral stand-ins for site scheduler values; nothing in the code fixes them
+JOB_NAME, PARTITION, ACCOUNT, QOS = "replanning-test", "gpu-test", "acct-test", "qos-test"
+H100 = {"family": "H100", "memory_mib": [79000, 82000]}
 
 
 def scontrol_line(start, job=JOB, **changes):
-    fields = {"JobId": job, "JobName": stages.SLURM["job_name"], "UserId": "jyheo(1000)", "JobState": "RUNNING",
+    fields = {"JobId": job, "JobName": JOB_NAME, "UserId": "user(1000)", "JobState": "RUNNING",
               "Requeue": "0", "Restarts": "0", "TimeLimit": LIMIT, "SubmitTime": str(start - 600),
-              "StartTime": str(start), "EndTime": str(start + 36 * 3600), "Partition": stages.SLURM["partition"],
-              "Account": stages.SLURM["account"], "QOS": stages.SLURM["qos"], "NodeList": HOST, "NumNodes": "1",
+              "StartTime": str(start), "EndTime": str(start + 36 * 3600), "Partition": PARTITION,
+              "Account": ACCOUNT, "QOS": QOS, "NodeList": HOST, "NumNodes": "1",
               "NumCPUs": "8", "NumTasks": "2", "CPUs/Task": "4", "OverSubscribe": "OK",
               "AllocTRES": "cpu=8,mem=64G,node=1,billing=8,gres/gpu=2"}
     fields.update(changes)
-    return " ".join(f"{k}={v}" for k, v in fields.items()) + "\n"
+    return " ".join(f"{k}={v}" for k, v in fields.items() if v is not None) + "\n"
 
 
 def slurm_env(procid, **changes):
     env = {"SLURM_JOB_ID": JOB, "SLURM_STEP_ID": "0", "SLURM_PROCID": str(procid), "SLURM_LOCALID": str(procid),
-           "SLURM_NTASKS": "2", "SLURM_CPUS_PER_TASK": "4", "SLURM_JOB_NAME": stages.SLURM["job_name"],
+           "SLURM_NTASKS": "2", "SLURM_CPUS_PER_TASK": "4", "SLURM_JOB_NAME": JOB_NAME,
            "SLURMD_NODENAME": HOST, "CUDA_VISIBLE_DEVICES": str(procid), "SLURM_STEP_GPUS": str(procid),
            "PATH": "/usr/bin"}
     env.update(changes)
@@ -103,16 +106,19 @@ class TestHawkDesign(unittest.TestCase):
         self.assertEqual(h200.allocation_exact, (("exclusive", True),))
 
     def test_sbatch_template_matches_request(self):
-        text = (ROOT / "configs" / "jyheo-replanning-hawk.sbatch").read_text()
+        text = (ROOT / "configs" / "replanning-slurm.sbatch").read_text()
         directives = dict(re.findall(r"^#SBATCH --([a-z-]+)(?:=(\S+))?$", text, re.M))
         s = stages.SLURM
-        # Hawk job_submit rejects a100_40g jobs without an explicit --gres GPU request.
+        # An explicit --gres GPU request is kept for sites whose submit filter requires one.
         self.assertEqual(s["gres"], f"gpu:{s['ntasks'] * s['gpus_per_task']}")
+        # Partition, account and QOS come from the caller's sbatch flags or site defaults.
         self.assertEqual(directives, {
-            "job-name": s["job_name"], "partition": s["partition"], "account": s["account"], "qos": s["qos"],
+            "job-name": "replanning",
             "nodes": "1", "ntasks": "2", "gpus-per-task": "1", "gres": s["gres"], "cpus-per-task": "4",
             "mem": s["mem"],
             "time": s["time"], "no-requeue": "", "output": "%x-%j.out"})
+        for key in ("job_name", "partition", "account", "qos"):
+            self.assertNotIn(key, s)
         self.assertEqual(stages.MAX_WALL_S, slurm.time_limit_seconds(s["time"]))
         sruns = [line for line in text.splitlines() if line.strip().startswith("srun")]
         self.assertEqual(len(sruns), 1)
@@ -122,7 +128,7 @@ class TestHawkDesign(unittest.TestCase):
             self.assertIn(flag, launch)
         for forbidden in ("--exclusive", "/Users/", "scancel", "--requeue\n", "CUDA_VISIBLE_DEVICES="):
             self.assertNotIn(forbidden, text)
-        for doc in ("docs/hawk.md", "configs/jyheo-replanning-hawk.sbatch", "scripts/hawk_replanning.py"):
+        for doc in ("docs/hawk.md", "configs/replanning-slurm.sbatch", "scripts/hawk_replanning.py"):
             self.assertNotIn("/Users/", (ROOT / doc).read_text())
 
 
@@ -133,11 +139,14 @@ class TestSlurm(unittest.TestCase):
     def test_task_environment_selects_worker(self):
         for procid, worker in ((0, "worker0"), (1, "worker1")):
             env = slurm.read_slurm_env(slurm_env(procid))
-            self.assertEqual((env["worker"], env["cuda_visible_devices"], env["job_id"]), (worker, str(procid), JOB))
+            self.assertEqual((env["worker"], env["cuda_visible_devices"], env["job_id"], env["job_name"]),
+                             (worker, str(procid), JOB, JOB_NAME))
+        self.assertEqual(slurm.read_slurm_env(slurm_env(0, SLURM_JOB_NAME="any-name"))["job_name"], "any-name")
         cases = {"no step": {"SLURM_STEP_ID": None}, "batch step": {"SLURM_STEP_ID": "4294967291"},
                  "extern step": {"SLURM_STEP_ID": "4294967292"}, "third task": {"SLURM_PROCID": "2"},
                  "one task": {"SLURM_NTASKS": "1"}, "cpus": {"SLURM_CPUS_PER_TASK": "8"},
-                 "other job name": {"SLURM_JOB_NAME": "other"}, "two GPUs": {"CUDA_VISIBLE_DEVICES": "0,1"},
+                 "no job name": {"SLURM_JOB_NAME": None}, "blank job name": {"SLURM_JOB_NAME": ""},
+                 "two GPUs": {"CUDA_VISIBLE_DEVICES": "0,1"},
                  "no GPU": {"CUDA_VISIBLE_DEVICES": ""}, "no node": {"SLURMD_NODENAME": None},
                  "no job": {"SLURM_JOB_ID": None}}
         for label, change in cases.items():
@@ -152,13 +161,23 @@ class TestSlurm(unittest.TestCase):
         self.assertTrue(job["expires_at"].endswith("+00:00"))
         self.assertEqual(job["fields"]["EndTime"], str(self.start + 36 * 3600))
         self.assertIn("JobId=4242", job["raw"])
+        self.assertEqual(job["observed"], {"job_name": JOB_NAME, "partition": PARTITION, "account": ACCOUNT,
+                                           "qos": QOS})
+
+    def test_site_without_account_or_qos(self):
+        env = slurm.read_slurm_env(slurm_env(0))
+        for changes in ({"Account": "(null)", "QOS": None}, {"Account": None, "QOS": "(null)"}):
+            job = slurm.scheduler_state(scontrol_line(self.start, **changes), env)
+            self.assertEqual(job["observed"], {"job_name": JOB_NAME, "partition": PARTITION, "account": None,
+                                               "qos": None})
 
     def test_scheduler_record_failures(self):
         env = slurm.read_slurm_env(slurm_env(0))
         old = int(time.time()) - 40 * 3600
         cases = {
-            "pending": {"JobState": "PENDING"}, "partition": {"Partition": "a100_80g"},
-            "account": {"Account": "other"}, "qos": {"QOS": "normal"}, "requeue allowed": {"Requeue": "1"},
+            "pending": {"JobState": "PENDING"}, "no partition": {"Partition": None},
+            "null partition": {"Partition": "(null)"}, "other job name": {"JobName": "other"},
+            "requeue allowed": {"Requeue": "1"},
             "requeued": {"Restarts": "1"}, "local time": {"EndTime": "2026-11-07T12:00:00"},
             "inconsistent end": {"EndTime": str(self.start + 3600)},
             "over 36h": {"TimeLimit": "2-00:00:00", "EndTime": str(self.start + 48 * 3600)},
@@ -187,6 +206,9 @@ class TestSlurm(unittest.TestCase):
         doc = slurm.allocation_doc(design_, env, profile, job)
         self.assertEqual((doc["slurm_cuda_visible_devices"], doc["slurm_job_id"], doc["slurm_step_id"],
                           doc["expires_source"], doc["worker"]), ("1", JOB, "0", "scontrol EndTime", "worker1"))
+        self.assertEqual({k: doc[k] for k in ("job_name", "partition", "account", "qos")},
+                         {"job_name": JOB_NAME, "partition": PARTITION, "account": ACCOUNT, "qos": QOS})
+        self.assertEqual(slurm.check_scheduler_evidence(doc), doc)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "allocation.json"
             common.dump_json(path, doc)
@@ -195,10 +217,24 @@ class TestSlurm(unittest.TestCase):
             with self.assertRaisesRegex(common.BlockedError, "EndTime changed"):
                 slurm.live_allocation(path, profile, design_, env,
                                       lambda j: scontrol_line(self.start + 60, EndTime=str(self.start + 60 + 129600)))
+            for change in ({"Partition": "gpu-other"}, {"Account": "(null)"}, {"QOS": "qos-other"}):
+                with self.subTest(live=change), self.assertRaisesRegex(common.BlockedError, "QOS changed"):
+                    slurm.live_allocation(path, profile, design_, env, lambda j: scontrol_line(self.start, **change))
             other = slurm.read_slurm_env(slurm_env(1, SLURM_STEP_ID="1"))
             with self.assertRaisesRegex(common.BlockedError, "different Slurm job step"):
                 slurm.live_allocation(path, profile, design_, other, lambda j: scontrol_line(self.start))
-            for change in ({"exclusive": False}, {"worker": "worker0"}, {"partition": "other"},
+            for change in ({"partition": "gpu-other"}, {"account": None}, {"qos": "qos-other"},
+                           {"job_name": "other"}):
+                altered_path = Path(tmp) / f"allocation-{next(iter(change))}.json"
+                common.dump_json(altered_path, dict(doc, **change))
+                with self.subTest(recorded=change), self.assertRaisesRegex(common.BlockedError, "scheduler evidence"):
+                    slurm.live_allocation(altered_path, profile, design_, env, lambda j: scontrol_line(self.start))
+            tampered = copy.deepcopy(doc)
+            tampered["scheduler_evidence"]["output"] = tampered["scheduler_evidence"]["output"].replace(
+                f"Partition={PARTITION}", "Partition=gpu-other")
+            with self.assertRaisesRegex(common.BlockedError, "stored scontrol fields"):
+                slurm.check_scheduler_evidence(tampered)
+            for change in ({"exclusive": False}, {"worker": "worker0"}, {"partition": ""}, {"job_name": None},
                            {"expires_source": "submission"}, {"slurm_job_id": ""}, {"gpu_uuid": UUIDS["worker0"]},
                            {"expires_at": "2000-01-01T00:00:00+00:00"}):
                 with self.subTest(change=change), self.assertRaises(common.BlockedError):
@@ -207,6 +243,31 @@ class TestSlurm(unittest.TestCase):
             with self.assertRaises(common.BlockedError):   # a worker record is not an H200 record
                 engine.check_allocation_doc(doc, profile, slurm.datetime.now(slurm.timezone.utc),
                                             h200_stages.DESIGN)
+
+    def test_records_of_other_sites_and_archives_use_their_own_values(self):
+        design_ = stages.DESIGNS["worker0"]
+        profile = {"gpu_uuid": UUIDS["worker0"], "host": HOST, "cpu_affinity": CPUS["worker0"]}
+        now = slurm.datetime.now(slurm.timezone.utc)
+        sites = {   # an ordinary site without account/QOS, and stand-ins for an archived Hawk record
+            "plain": ("job", {"JobName": "job", "Partition": "batch", "Account": "(null)", "QOS": None}),
+            "archived": ("archived-job", {"JobName": "archived-job", "Partition": "archived-partition",
+                                          "Account": "archived-account", "QOS": "archived-qos"}),
+        }
+        for label, (name, changes) in sites.items():
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                env = slurm.read_slurm_env(slurm_env(0, SLURM_JOB_NAME=name))
+                line = scontrol_line(self.start, **changes)
+                doc = slurm.allocation_doc(design_, env, profile, slurm.scheduler_state(line, env))
+                expected = {k: slurm.observed(changes)[k] for k in ("job_name", "partition", "account", "qos")}
+                self.assertEqual(slurm.recorded(doc), expected)
+                self.assertEqual(engine.check_allocation_doc(doc, profile, now, design_), doc)
+                self.assertEqual(slurm.check_scheduler_evidence(doc), doc)
+                path = Path(tmp) / "allocation.json"
+                common.dump_json(path, doc)
+                self.assertEqual(slurm.live_allocation(path, profile, design_, env, lambda j: line), doc)
+                with self.assertRaisesRegex(common.BlockedError, "differs from the expected running job"):
+                    slurm.live_allocation(path, profile, design_, slurm.read_slurm_env(slurm_env(0)),
+                                          lambda j: line)   # a task of a differently named job
 
 
 class TestProfile(unittest.TestCase):
@@ -271,6 +332,25 @@ class TestProfile(unittest.TestCase):
         with self.assertRaisesRegex(common.BlockedError, "freeze"):
             hawk_profile.capture_profile(sys.executable, str(self.src), "worker0", {"CUDA_VISIBLE_DEVICES": "0"},
                                          run=self.run_fake())
+
+    def test_configured_non_a100_family_and_memory(self):
+        gpu = hawk_config.gpu_spec(H100)
+        h100 = ({"device_name": "NVIDIA H100 80GB HBM3"}, f"{self.uuid}, NVIDIA H100 80GB HBM3, 550.54, 81559\n")
+        frozen = {"CUDA_VISIBLE_DEVICES": self.uuid}
+        profile = hawk_profile.capture_profile(sys.executable, str(self.src), "worker0", frozen,
+                                               run=self.run_fake(*h100), gpu=gpu)
+        self.assertEqual((profile["gpu_family"], profile["gpu_memory_mib"]), ("H100", 81559))
+        self.assertEqual(hawk_profile.check_profile_gpu(profile, gpu), profile)
+        with self.assertRaises(common.BlockedError):   # the A100 defaults reject it
+            hawk_profile.check_profile_gpu(profile)
+        with self.assertRaises(common.BlockedError):
+            hawk_profile.capture_profile(sys.executable, str(self.src), "worker0", frozen, run=self.run_fake(*h100))
+        cases = {"A100 under H100 rules": (None, None),
+                 "H100 PCIe memory": (h100[0], f"{self.uuid}, NVIDIA H100 PCIe, 550.54, 40960\n")}
+        for label, (probe, smi) in cases.items():
+            with self.subTest(label), self.assertRaises(common.BlockedError):
+                hawk_profile.capture_profile(sys.executable, str(self.src), "worker0", frozen,
+                                             run=self.run_fake(probe, smi), gpu=gpu)
 
 
 class HawkCase(unittest.TestCase):
@@ -373,6 +453,13 @@ class TestHawkConfig(HawkCase):
             "experiment id": lambda d: d.update(experiment_id=h200_stages.EXPERIMENT_ID),
             "dir name": lambda d: d.update(experiment_dir=str(self.tmp / "experiments" / "other")),
             "maps": lambda d: d.update(maps=["relative=/abs"]), "maps type": lambda d: d.update(maps="a=b"),
+            "gpu type": lambda d: d.update(gpu="H100"),
+            "gpu keys": lambda d: d.update(gpu={"family": "H100"}),
+            "gpu extra": lambda d: d.update(gpu=dict(H100, uuid="x")),
+            "gpu family": lambda d: d.update(gpu=dict(H100, family=" ")),
+            "gpu range": lambda d: d.update(gpu=dict(H100, memory_mib=[82000, 79000])),
+            "gpu memory type": lambda d: d.update(gpu=dict(H100, memory_mib=[79000.5, 82000])),
+            "gpu memory zero": lambda d: d.update(gpu=dict(H100, memory_mib=[0, 82000])),
         }
         for label, change in cases.items():
             doc = copy.deepcopy(self.cfg)
@@ -380,6 +467,13 @@ class TestHawkConfig(HawkCase):
             self.config.write_text(json.dumps(doc))
             with self.subTest(label), self.assertRaises(common.BlockedError):
                 hawk_config.load_config(self.config)
+
+    def test_gpu_setting_defaults_to_a100_40gb(self):
+        self.assertEqual(hawk_config.load_config(self.config)["gpu"], {"family": "A100", "memory_mib": (38000, 42000)})
+        self.write_config(gpu=H100)
+        cfg = hawk_config.load_config(self.config)
+        self.assertEqual(cfg["gpu"], {"family": "H100", "memory_mib": (79000, 82000)})
+        self.assertEqual({d.gpu_family for d in hawk_config.designs_for(cfg).values()}, {"H100"})
 
     def test_unsafe_roots_and_sources_block(self):
         hawk_config.check_paths(hawk_config.load_config(self.config))
@@ -498,7 +592,7 @@ class TestHawkWorker(HawkCase):
         with self.assertRaisesRegex(common.BlockedError, "allocation window"):
             self.run_worker(1, scontrol=lambda job: scontrol_line(old, job=job))
         with self.assertRaisesRegex(common.BlockedError, "differs from the expected running job"):
-            self.run_worker(1, scontrol=lambda job: scontrol_line(self.start, job=job, Partition="other"))
+            self.run_worker(1, scontrol=lambda job: scontrol_line(self.start, job=job, JobName="other"))
         self.assertFalse((self.campaign / "worker1" / "plan.json").exists())
         self.assertFalse((self.campaign / "worker1.lock").exists())
         self.assertEqual(self.calls, [])
@@ -508,7 +602,33 @@ class TestHawkWorker(HawkCase):
             raise common.BlockedError("PyTorch device 0 is 'NVIDIA H200', not an A100")
         with self.assertRaisesRegex(common.BlockedError, "not an A100"):
             self.run_worker(0, capture=h200)
+        self.profiles["worker0"].update(gpu_name="NVIDIA H100 80GB HBM3", gpu_family="H100", gpu_memory_mib=81559)
+        with self.assertRaisesRegex(common.BlockedError, "GPU family"):   # default A100 config
+            self.run_worker(0)
         self.assertFalse((self.campaign / "worker0" / "plan.json").exists())
+
+    def test_non_a100_config_binds_plan_family(self):
+        for w in stages.WORKER_ORDER:
+            self.profiles[w].update(gpu_name="NVIDIA H100 80GB HBM3", gpu_family="H100", gpu_memory_mib=81559)
+        self.write_config(gpu=H100)
+        self.run_worker(1)
+        self.assertEqual(self.plan("worker1")["gpu_family"], "H100")
+        status = hawk_cli.status(hawk_config.load_config(self.config))
+        self.assertEqual(status["worker1"]["main"], "18/18")
+        self.calls.clear()
+        quiet(hawk_worker.run_worker, self.config, slurm_env(1, SLURM_STEP_ID="1"), runner=self.runner,
+              resolve=self.resolve, capture=self.capture, scontrol=self.scontrol)
+        self.assertEqual(self.calls, [])
+        self.write_config()   # the A100 default cannot resume or read an H100 plan
+        with self.assertRaises(common.BlockedError):
+            hawk_cli.status(hawk_config.load_config(self.config))
+        with self.assertRaises(common.BlockedError):
+            quiet(hawk_worker.run_worker, self.config, slurm_env(1, SLURM_STEP_ID="2"), runner=self.runner,
+                  resolve=self.resolve, capture=self.capture, scontrol=self.scontrol)
+        self.write_config(gpu=dict(H100, memory_mib=[90000, 100000]))   # same family, other memory range
+        with self.assertRaisesRegex(common.BlockedError, "MiB"):
+            hawk_cli.status(hawk_config.load_config(self.config))
+        self.assertEqual(self.calls, [])
 
     def test_changed_profile_or_tampered_plan_blocks_resume(self):
         self.run_worker(1)
@@ -638,6 +758,12 @@ class TestHawkAnalysis(HawkCase):
         self.assertFalse((out / "overall").exists())
         with self.assertRaises(common.BlockedError):
             hawk_report.analyze(self.config, self.campaign / "worker1" / "analysis", worker="worker1", n_boot=10)
+        # a launch allocation whose partition disagrees with its own scontrol evidence is rejected
+        root = self.campaign / "worker1"
+        c = next(c for c in self.plan("worker1")["conditions"] if c["stage"] == "main")
+        edit_json(evaluation.log_paths(c, root)[1], lambda d: d["allocation"].update(partition="gpu-other"))
+        with self.assertRaisesRegex(common.BlockedError, "scheduler evidence"):
+            hawk_report.analyze(self.config, self.tmp / "analysis2", worker="worker1", n_boot=10)
 
 
 class TestCampaignCoverage(HawkCase):

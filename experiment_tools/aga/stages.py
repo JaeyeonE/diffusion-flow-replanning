@@ -2,11 +2,12 @@
 
 single_gpu   validation 30/90 -> calibration (Can, H=8, 3 test scenes) 6/18 -> main 90/4500
 gpu0_transport  validation 6/18 -> timing_replay (Transport H=8) 18/900 -> main 18/900, on GPU0
+                (its full physical UUID is given explicitly with --transport-gpu-uuid)
 gpu1_other      validation 24/72 -> calibration 6/18 -> main 72/3600, on the baseline GPU
 """
 import itertools
 
-from ..common import BlockedError
+from ..common import BlockedError, NVIDIA_GPU_UUID_RE
 from ..design import EPISODES, H_BASE, H_NEW, KS, METHODS, TASKS, TRAIN_SEEDS, VALIDATION_EPISODES
 
 EXPERIMENT_ID = "1105_replanning-budget"
@@ -27,7 +28,6 @@ WORKERS = {"single_gpu": {"validation": TASKS, "calibration": ("can",), "main": 
 WORKER_COUNTS = {"single_gpu": STAGE_COUNTS,
                  "gpu0_transport": {"validation": (6, 18), "timing_replay": (18, 900), "main": (18, 900)},
                  "gpu1_other": {"validation": (24, 72), "calibration": (6, 18), "main": (72, 3600)}}
-GPU0_UUID = "GPU-bad6ad7d-070f-3415-b752-9d0096a7b44a"   # read-only check on the baseline host
 # run_config fields that must equal the baseline (H and, for derived banks, the bank differ).
 SAME_AS_BASELINE = ("method", "sampler", "steps", "train_seed", "checkpoint", "checkpoint_sha256",
                     "plugin", "horizon", "device", "base_seed")
@@ -44,10 +44,20 @@ def worker_stages(worker):
     return tuple(s for s in ALL_STAGES if s in WORKERS[worker])
 
 
-def worker_hardware(baseline_hardware, worker):
-    """Same host/GPU model as the baseline; gpu0_transport runs on GPU0, the others on the baseline GPU."""
-    return dict(baseline_hardware,
-                gpu_uuid=GPU0_UUID if worker == "gpu0_transport" else baseline_hardware["gpu_uuid"])
+def worker_hardware(baseline_hardware, worker, transport_gpu_uuid=None):
+    """Same host/GPU model as the baseline. gpu0_transport runs on the given GPU0 UUID, which must be
+    a full physical NVIDIA UUID other than the baseline GPU; the other workers use the baseline GPU."""
+    base_uuid = baseline_hardware["gpu_uuid"]
+    if worker != "gpu0_transport":
+        if transport_gpu_uuid is not None:
+            raise BlockedError(f"--transport-gpu-uuid applies only to gpu0_transport, not {worker}")
+        return dict(baseline_hardware)
+    if not isinstance(transport_gpu_uuid, str) or not NVIDIA_GPU_UUID_RE.fullmatch(transport_gpu_uuid):
+        raise BlockedError(f"gpu0_transport needs --transport-gpu-uuid with a full physical NVIDIA GPU UUID "
+                           f"(GPU-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx), got {transport_gpu_uuid!r}")
+    if transport_gpu_uuid.lower() == str(base_uuid).lower():
+        raise BlockedError(f"--transport-gpu-uuid {transport_gpu_uuid} is the baseline GPU, not GPU0")
+    return dict(baseline_hardware, gpu_uuid=transport_gpu_uuid)
 
 
 def check_worker_split():

@@ -33,6 +33,7 @@ HAS_NUMPY = importlib.util.find_spec("numpy") is not None
 HAS_TORCH = HAS_NUMPY and importlib.util.find_spec("torch") is not None
 TASK_ENV = {task: env for env, task in design.ENV_TO_TASK.items()}
 HOST, GPU, GPU_UUID = "gpu-host", "Test GPU", "GPU-11111111-2222-3333-4444-555555555555"
+GPU0_UUID = "GPU-00000000-aaaa-bbbb-cccc-dddddddddddd"   # synthetic GPU0 for gpu0_transport
 NEW_FILE = "replanning_metrics.py"  # added after the baseline runs; never compared
 RUNTIME = {"python": "3.11.15", "platform": "Linux-test", "numpy": "1.26.4", "torch": "2.7.1",
            "robomimic": "0.5.0", "robosuite": "1.5.1", "mujoco": "3.2.7", "diffusers": "0.11.1",
@@ -310,6 +311,8 @@ class RunCase(BaselineCase):
         if self.WORKER != "single_gpu":  # each worker plan gets its own root
             self.base.exp_dir = self.base.tmp / "experiments" / self.WORKER / stages.EXPERIMENT_ID
             extra = ("--worker", self.WORKER)
+        if self.WORKER == "gpu0_transport":
+            extra += ("--transport-gpu-uuid", GPU0_UUID)
         self.assertEqual(quiet(prep.main, self.base.args(*extra, "--write-plan", str(self.base.exp_dir))), 0)
         self.plan_path = self.base.exp_dir / "plan.json"
         self.plan = json.loads(self.plan_path.read_text())
@@ -456,6 +459,14 @@ class TestLaunchGates(RunCase):
             with self.subTest(name), self.assertRaisesRegex(common.BlockedError, "matrix|malformed"):
                 run.load_plan(self.plan_path)
             self.plan_path.write_text(original)
+
+    def test_plan_before_worker_split_loads(self):
+        edit_json(self.plan_path, lambda p: (p.pop("worker"), p.pop("execution_hardware")))
+        plan, _, _ = run.load_plan(self.plan_path)
+        self.assertEqual((plan["worker"], plan["execution_hardware"]["gpu_uuid"]), ("single_gpu", GPU_UUID))
+        edit_json(self.plan_path, lambda p: p.update(transport_gpu_uuid=GPU0_UUID))
+        with self.assertRaisesRegex(common.BlockedError, "only to gpu0_transport"):
+            run.load_plan(self.plan_path)
 
     @staticmethod
     def stage_of(plan, stage):
@@ -617,7 +628,8 @@ class TestWorkerPlans(BaselineCase):
     def plans(self):
         baseline = self.base.check()
         hw = {"host": HOST, "gpu_name": GPU, "gpu_uuid": GPU_UUID}
-        return {w: prep.build_plan(baseline, hw, w)[0] for w in stages.WORKERS}
+        return {w: prep.build_plan(baseline, hw, w, transport_gpu_uuid=GPU0_UUID if w == "gpu0_transport" else None)[0]
+                for w in stages.WORKERS}
 
     def test_worker_counts_hardware_and_disjoint_main(self):
         plans = self.plans()
@@ -625,9 +637,12 @@ class TestWorkerPlans(BaselineCase):
             "single_gpu": {"validation": (30, 90), "calibration": (6, 18), "main": (90, 4500)},
             "gpu0_transport": {"validation": (6, 18), "timing_replay": (18, 900), "main": (18, 900)},
             "gpu1_other": {"validation": (24, 72), "calibration": (6, 18), "main": (72, 3600)}})
-        self.assertEqual(stages.GPU0_UUID, "GPU-bad6ad7d-070f-3415-b752-9d0096a7b44a")
+        self.assertFalse(hasattr(stages, "GPU0_UUID"))
+        self.assertEqual({w: p.get("transport_gpu_uuid") for w, p in plans.items()},
+                         {"single_gpu": None, "gpu0_transport": GPU0_UUID, "gpu1_other": None})
+        self.assertEqual({w for w, p in plans.items() if "transport_gpu_uuid" in p}, {"gpu0_transport"})
         for w, p in plans.items():
-            uuid = stages.GPU0_UUID if w == "gpu0_transport" else GPU_UUID
+            uuid = GPU0_UUID if w == "gpu0_transport" else GPU_UUID
             self.assertEqual((p["worker"], p["baseline_hardware"], p["execution_hardware"]),
                              (w, {"host": HOST, "gpu_name": GPU, "gpu_uuid": GPU_UUID},
                               {"host": HOST, "gpu_name": GPU, "gpu_uuid": uuid}))
@@ -657,6 +672,35 @@ class TestWorkerPlans(BaselineCase):
         with self.assertRaisesRegex(common.BlockedError, "unknown worker"):
             prep.build_plan(self.base.check(), {"host": HOST, "gpu_name": GPU, "gpu_uuid": GPU_UUID}, "gpu2")
 
+    def test_transport_gpu_uuid_required_valid_and_only_for_gpu0(self):
+        baseline, hw = self.base.check(), {"host": HOST, "gpu_name": GPU, "gpu_uuid": GPU_UUID}
+        bad = {"absent": (None, "needs --transport-gpu-uuid"), "empty": ("", "full physical"),
+               "index": ("0", "full physical"), "short": ("GPU-x", "full physical"),
+               "no prefix": (GPU0_UUID[4:], "full physical"), "list": (f"{GPU0_UUID},{GPU_UUID}", "full physical"),
+               "MIG": ("MIG-00000000-aaaa-bbbb-cccc-dddddddddddd", "full physical"),
+               "baseline GPU": (GPU_UUID, "baseline GPU")}
+        for name, (uuid, pattern) in bad.items():
+            with self.subTest(name), self.assertRaisesRegex(common.BlockedError, pattern):
+                prep.build_plan(baseline, hw, "gpu0_transport", transport_gpu_uuid=uuid)
+        for w in ("single_gpu", "gpu1_other"):
+            with self.subTest(w), self.assertRaisesRegex(common.BlockedError, "only to gpu0_transport"):
+                prep.build_plan(baseline, hw, w, transport_gpu_uuid=GPU0_UUID)
+        exp = self.base.tmp / "experiments" / "x" / stages.EXPERIMENT_ID
+        for extra in (("--worker", "gpu0_transport"), ("--worker", "gpu0_transport", "--transport-gpu-uuid", "GPU-x"),
+                      ("--transport-gpu-uuid", GPU0_UUID), ("--worker", "gpu1_other", "--transport-gpu-uuid", GPU0_UUID)):
+            with self.subTest(extra):
+                self.assertEqual(quiet(prep.main, self.base.args(*extra, "--write-plan", str(exp))), 1)
+                self.assertFalse(exp.exists())
+
+    def test_standard_workers_independent_of_transport_uuid(self):
+        baseline, hw = self.base.check(), {"host": HOST, "gpu_name": GPU, "gpu_uuid": GPU_UUID}
+        for w in ("single_gpu", "gpu1_other"):
+            with self.subTest(w):
+                plan = prep.build_plan(baseline, hw, w)[0]  # positional call stays source compatible
+                self.assertEqual(plan["execution_hardware"], hw)
+                self.assertNotIn("transport_gpu_uuid", plan)
+                self.assertEqual(stages.worker_hardware(hw, w), hw)
+
 
 class Gpu0Case(RunCase):
     WORKER = "gpu0_transport"
@@ -664,7 +708,8 @@ class Gpu0Case(RunCase):
 
 class TestGpu0Gates(Gpu0Case):
     def test_stage_hardware_and_plan_gates(self):
-        self.assertEqual((self.gpu_uuid, self.plan["baseline_hardware"]["gpu_uuid"]), (stages.GPU0_UUID, GPU_UUID))
+        self.assertEqual((self.gpu_uuid, self.plan["baseline_hardware"]["gpu_uuid"], self.plan["transport_gpu_uuid"]),
+                         (GPU0_UUID, GPU_UUID, GPU0_UUID))
         with self.assertRaisesRegex(common.BlockedError, "not part of"):
             self.execute("calibration")
         for stage in ("calibration", "main"):
@@ -686,7 +731,12 @@ class TestGpu0Gates(Gpu0Case):
             "worker swapped": (lambda p: p.update(worker="gpu1_other"), "matrix"),
             "gpu1 uuid": (lambda p: p["execution_hardware"].update(gpu_uuid=GPU_UUID), "execution_hardware"),
             "host": (lambda p: p["execution_hardware"].update(host="other"), "execution_hardware"),
-            "task": (lambda p: replay(p)[0].update(task="can"), "matrix"),
+            "other gpu0 uuid": (lambda p: p["execution_hardware"].update(gpu_uuid=GPU0_UUID[:-1] + "e"),
+                                "execution_hardware"),
+            "stored uuid changed": (lambda p: p.update(transport_gpu_uuid=GPU0_UUID[:-1] + "e"), "execution_hardware"),
+            "stored uuid invalid": (lambda p: p.update(transport_gpu_uuid="GPU-x"), "full physical"),
+            "stored uuid null": (lambda p: p.update(transport_gpu_uuid=None), "needs --transport-gpu-uuid"),
+            "task":(lambda p: replay(p)[0].update(task="can"), "matrix"),
             "replay h2": (lambda p: replay(p)[0].update(action_horizon=2), "matrix"),
             "stage": (lambda p: replay(p)[0].update(stage="calibration"), "matrix"),
         }
@@ -698,6 +748,37 @@ class TestGpu0Gates(Gpu0Case):
             self.plan_path.write_text(original)
         self.assertEqual(self.calls, [])
 
+    def test_legacy_plan_without_stored_uuid(self):
+        """Older gpu0_transport plans take GPU0 from their own execution_hardware; no fallback in source."""
+        edit_json(self.plan_path, lambda p: p.pop("transport_gpu_uuid"))
+        plan, _, _ = run.load_plan(self.plan_path)
+        self.assertEqual(plan["execution_hardware"], {"host": HOST, "gpu_name": GPU, "gpu_uuid": GPU0_UUID})
+        legacy = self.plan_path.read_text()
+        cases = {
+            "baseline uuid": (lambda p: p["execution_hardware"].update(gpu_uuid=GPU_UUID), "baseline GPU"),
+            "invalid uuid": (lambda p: p["execution_hardware"].update(gpu_uuid="GPU-x"), "full physical"),
+            "no uuid": (lambda p: p["execution_hardware"].pop("gpu_uuid"), "needs --transport-gpu-uuid"),
+            "host": (lambda p: p["execution_hardware"].update(host="other"), "execution_hardware"),
+            "gpu model": (lambda p: p["execution_hardware"].update(gpu_name="Other GPU"), "execution_hardware"),
+        }
+        for name, (mutate, pattern) in cases.items():
+            edit_json(self.plan_path, mutate)
+            with self.subTest(name), self.assertRaisesRegex(common.BlockedError, pattern):
+                run.load_plan(self.plan_path)
+            self.plan_path.write_text(legacy)
+        other = GPU0_UUID[:-1] + "e"  # the live GPU must still match the allocation and the stored UUID
+        self.write_alloc(gpu_uuid=other)
+        with self.assertRaisesRegex(common.BlockedError, "execution GPU UUID"):
+            self.execute("validation", environ={"CUDA_VISIBLE_DEVICES": other})
+        self.write_alloc()
+        with self.assertRaisesRegex(common.BlockedError, "CUDA_VISIBLE_DEVICES"):
+            self.execute("validation", environ={"CUDA_VISIBLE_DEVICES": other})
+        self.assertEqual(self.calls, [])
+        with mock.patch.object(run, "check_receipts"):  # the legacy plan launches on its own GPU0
+            self.assertEqual(self.execute("timing_replay"), 0)
+        self.assertEqual(len(self.calls), 18)
+        self.assertTrue(all(env["CUDA_VISIBLE_DEVICES"] == GPU0_UUID for _, env, *_ in self.calls))
+
     def test_independent_roots_and_locks(self):
         other = self.base.tmp / "experiments" / "gpu1_other" / stages.EXPERIMENT_ID
         self.assertEqual(quiet(prep.main, self.base.args("--worker", "gpu1_other", "--write-plan",
@@ -708,11 +789,11 @@ class TestGpu0Gates(Gpu0Case):
         with self.assertRaisesRegex(common.BlockedError, "not part of"):
             run.prereqs(plan1, "timing_replay")
         alloc1 = self.base.tmp / "gpu1_allocation.json"
-        alloc1.write_text(json.dumps({"experiment_id": stages.EXPERIMENT_ID, "host": HOST, "gpu_uuid": stages.GPU0_UUID,
+        alloc1.write_text(json.dumps({"experiment_id": stages.EXPERIMENT_ID, "host": HOST, "gpu_uuid": GPU0_UUID,
                                       "exclusive": True, "confirmed_by": "dvkim", "expires_at": "2999-01-01T00:00:00Z"}))
         with self.assertRaisesRegex(common.BlockedError, "execution GPU UUID"):
             quiet(run.execute, other / "plan.json", "validation", str(alloc1), python=sys.executable,
-                  runner=self.runner(), probe=fake_probe, environ={"CUDA_VISIBLE_DEVICES": stages.GPU0_UUID},
+                  runner=self.runner(), probe=fake_probe, environ={"CUDA_VISIBLE_DEVICES": GPU0_UUID},
                   hostname=HOST)
         exp0 = self.base.exp_dir.resolve()
         locks = [evaluation.acquire_lock(exp0, "timing_replay", HOST), evaluation.acquire_lock(exp1, "main", HOST)]
@@ -740,13 +821,13 @@ class TestGpu0Sequence(Gpu0Case):
         for cmd, env, *_ in self.calls:
             self.assertEqual((cmd[cmd.index("--action-horizon") + 1], cmd[cmd.index("--bank") + 1]), ("8", bank))
             self.assertNotIn("--artifact-dir", cmd)
-            self.assertEqual(env["CUDA_VISIBLE_DEVICES"], stages.GPU0_UUID)
+            self.assertEqual(env["CUDA_VISIBLE_DEVICES"], GPU0_UUID)
         replay_dir = self.base.exp_dir / "timing_replay"
         outs = sorted((replay_dir / "outputs").glob("*.jsonl"))
         self.assertEqual((len(outs), sum(len(p.read_text().splitlines()) for p in outs)), (18, 900))
         launch = json.loads(next(replay_dir.glob("launch_*.json")).read_text())
         self.assertEqual((launch["worker"], launch["execution_hardware"]["gpu_uuid"], launch["cpu_affinity"],
-                          launch["runtime"]["cpu_affinity"]), (self.WORKER, stages.GPU0_UUID, run.cpu_affinity(), [4, 5, 6, 7]))
+                          launch["runtime"]["cpu_affinity"]), (self.WORKER, GPU0_UUID, run.cpu_affinity(), [4, 5, 6, 7]))
 
         self.assertEqual(quiet(run.write_receipt, self.plan_path, "timing_replay"), 0)
         path = self.base.exp_dir / "timing_replay_receipt.json"

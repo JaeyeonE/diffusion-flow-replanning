@@ -1,7 +1,7 @@
-"""Two independent A100 workers of 1106_replanning-hawk in one Slurm job.
+"""Two independent single-GPU workers of 1106_replanning-hawk in one Slurm job.
 
     prepare  CPU-only preflight before sbatch (writes nothing)
-    worker   one srun task of configs/jyheo-replanning-hawk.sbatch (SLURM_PROCID selects the worker)
+    worker   one srun task of configs/replanning-slurm.sbatch (SLURM_PROCID selects the worker)
     status   CPU-only progress of existing worker plans, every completed condition re-verified
     analyze  per-worker reports, then the overall success-rate aggregate after coverage checks
 """
@@ -15,23 +15,26 @@ from ..common import BlockedError
 from ..paired.launch import check_inputs, stage_status
 from ..paired.plan import load_plan
 from ..paired.spec import STAGES
-from .config import check_paths, load_config, preflight
+from .config import check_paths, designs_for, load_config, preflight
+from .profile import check_profile_gpu
 from .report import analyze
-from .stages import DESIGNS, WORKER_ORDER
+from .stages import WORKER_ORDER
 from .worker import run_worker
 
 
 def status(cfg):
     campaign = Path(cfg["experiment_dir"]).resolve()
+    designs = designs_for(cfg)
     out = {}
     for worker in WORKER_ORDER:
         path = campaign / worker / "plan.json"
         if not path.exists():
             out[worker] = "no plan yet"
             continue
-        plan, root, sha = load_plan(path, DESIGNS[worker])
+        plan, root, sha = load_plan(path, designs[worker])
+        check_profile_gpu(plan["profile"], cfg["gpu"])
         check_inputs(plan, root)
-        out[worker] = {s: "%d/%d" % stage_status(plan, root, sha, s, DESIGNS[worker]) for s in STAGES}
+        out[worker] = {s: "%d/%d" % stage_status(plan, root, sha, s, designs[worker]) for s in STAGES}
         out[worker]["lock"] = (campaign / f"{worker}.lock").exists()
     return out
 

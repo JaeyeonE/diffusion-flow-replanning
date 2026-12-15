@@ -1,14 +1,12 @@
 #!/bin/bash
-# 1106_replanning-hawk: two independent A100 workers in one Slurm job.
+# 1106_replanning-hawk: two independent single-GPU workers in one Slurm job.
 #   worker0 (SLURM_PROCID 0): can, square, lift, tool_hang
 #   worker1 (SLURM_PROCID 1): transport
-# Submit from a login node after `hawk_replanning.py prepare` passes:
-#   sbatch configs/jyheo-replanning-hawk.sbatch /absolute/path/to/hawk-config.json
+# Partition, account and QOS are not set here: pass them as sbatch flags if your site needs them,
+# or rely on the site defaults. Submit from a login node after `hawk_replanning.py prepare` passes:
+#   sbatch [--partition=P] [--account=A] [--qos=Q] configs/replanning-slurm.sbatch /absolute/path/to/hawk-config.json
 # Guide: docs/hawk.md
-#SBATCH --job-name=jyheo_dvkim_replanning
-#SBATCH --partition=a100_40g
-#SBATCH --account=m-gpu
-#SBATCH --qos=m-qos
+#SBATCH --job-name=replanning
 #SBATCH --nodes=1
 #SBATCH --ntasks=2
 #SBATCH --gpus-per-task=1
@@ -21,7 +19,7 @@
 set -euo pipefail
 
 if [ "$#" -ne 1 ]; then
-  echo "usage: sbatch configs/jyheo-replanning-hawk.sbatch /absolute/path/to/hawk-config.json" >&2
+  echo "usage: sbatch [sbatch flags] configs/replanning-slurm.sbatch /absolute/path/to/hawk-config.json" >&2
   exit 2
 fi
 if [ -z "${SLURM_JOB_ID:-}" ]; then

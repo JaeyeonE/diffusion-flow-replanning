@@ -12,9 +12,10 @@ Stages: validation  5 tasks x 2 methods x seed 0 x K 1/4/16, H=2, first 3 valida
 
 --worker (default single_gpu, the stages above) writes a fixed split plan into its own root:
   gpu0_transport  validation transport 6/18 -> timing_replay transport H=8 18/900 (GPU0 timing
-                  reference only) -> main transport H=2 18/900, on GPU0
+                  reference only) -> main transport H=2 18/900, on GPU0; needs
+                  --transport-gpu-uuid GPU-... (full physical UUID of GPU0, not the baseline GPU)
   gpu1_other      validation 4 tasks 24/72 -> calibration can 6/18 -> main 4 tasks H=2 72/3600,
-                  on the baseline GPU
+                  on the baseline GPU (--transport-gpu-uuid is rejected here and for single_gpu)
 
 No GPU, torch or simulator is used. Only the standard library is imported.
 
@@ -23,7 +24,7 @@ No GPU, torch or simulator is used. Only the standard library is imported.
         --source-manifest .../source_manifest.json \\
         --validation-bank-dir DIR  (reads DIR/<task>/validation.json) \\
         --baseline-host HOST --baseline-gpu-name "GPU NAME" [--source-root REPO] \\
-        [--worker single_gpu|gpu0_transport|gpu1_other] \\
+        [--worker single_gpu|gpu0_transport|gpu1_other] [--transport-gpu-uuid GPU-...] \\
         [--write-plan EXPERIMENTS/1105_replanning-budget]
 """
 import argparse
@@ -38,11 +39,13 @@ from .stages import (EXPERIMENT_ID, STAGE_SPECS, WORKER_COUNTS, WORKERS, check_w
                      worker_hardware, worker_stages)
 
 
-def build_plan(baseline, baseline_hardware, worker="single_gpu"):
+def build_plan(baseline, baseline_hardware, worker="single_gpu", *, transport_gpu_uuid=None):
     """Returns (plan dict, {relative bank path: bytes}) without touching the filesystem.
-    Only new derived banks are produced; source banks are never modified."""
+    Only new derived banks are produced; source banks are never modified.
+    transport_gpu_uuid is required for gpu0_transport and rejected for the other workers."""
     if worker not in WORKERS:
         raise BlockedError(f"unknown worker {worker!r}")
+    execution_hardware = worker_hardware(baseline_hardware, worker, transport_gpu_uuid)
     check_worker_split()
     stages, counts = worker_stages(worker), WORKER_COUNTS[worker]
     chosen, tasks = baseline["chosen"], baseline["tasks"]
@@ -107,7 +110,7 @@ def build_plan(baseline, baseline_hardware, worker="single_gpu"):
         "fixed": {"env": FIXED_ENV, "warmup_calls": WARMUP_CALLS, "video": False},
         "stages": {s: descriptions[s] for s in stages},
         "baseline_hardware": baseline_hardware,
-        "execution_hardware": worker_hardware(baseline_hardware, worker),
+        "execution_hardware": execution_hardware,
         "source_root": baseline["source_root"],
         "protected": baseline["protected"],
         "inputs": baseline["inputs"],
@@ -116,6 +119,8 @@ def build_plan(baseline, baseline_hardware, worker="single_gpu"):
         "tasks": {t: {k: v for k, v in info.items() if k != "env_metadata"} for t, info in tasks.items()},
         "conditions": conditions,
     }
+    if worker == "gpu0_transport":  # the explicit choice; load_plan checks it against execution_hardware
+        plan["transport_gpu_uuid"] = transport_gpu_uuid
     return plan, files
 
 
@@ -174,12 +179,16 @@ def main(argv=None):
                    help=f"create a new, empty .../{EXPERIMENT_ID} with plan.json and derived stage banks")
     p.add_argument("--worker", choices=tuple(WORKERS), default="single_gpu",
                    help="fixed worker plan; each worker needs its own --write-plan root")
+    p.add_argument("--transport-gpu-uuid", metavar="GPU-UUID",
+                   help="full physical NVIDIA UUID of GPU0 on the baseline host; required for "
+                        "--worker gpu0_transport and rejected for the other workers")
     a = p.parse_args(argv)
     try:
         baseline = check_baseline(a.baseline_dir, a.checkpoint_inventory, a.source_manifest,
                                   a.validation_bank_dir, a.source_root)
         plan, files = build_plan(baseline, {"host": a.baseline_host, "gpu_name": a.baseline_gpu_name,
-                                            "gpu_uuid": baseline["gpu_uuid"]}, a.worker)
+                                            "gpu_uuid": baseline["gpu_uuid"]}, a.worker,
+                                 transport_gpu_uuid=a.transport_gpu_uuid)
         print_plan(plan, baseline)
         if a.write_plan:
             exp_dir = check_experiment_dir(a.write_plan, plan["protected"])

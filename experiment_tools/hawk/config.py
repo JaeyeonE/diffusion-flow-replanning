@@ -12,6 +12,12 @@ The config is one JSON object with exactly these keys (all paths absolute):
     source_manifest       source_manifest.json of the baseline
     validation_bank_dir   <task>/validation.json banks
     maps                  ["OLD=NEW", ...] absolute prefix maps for recorded checkpoint/bank paths
+
+and optionally
+
+    gpu                   {"family": "A100", "memory_mib": [38000, 42000]}: device-name substring and
+                          total-memory range each worker GPU must match. Omitted means these
+                          A100 40GB defaults, so configs of the archived run read and resume unchanged.
 """
 import json
 import os
@@ -25,13 +31,35 @@ from ..evaluation import runtime_probe
 from ..paired.plan import PathMap, check_runtime, load_plan
 from ..paired.launch import check_inputs, stage_status
 from ..paired.spec import STAGES, VERSIONS
-from .stages import DESIGNS, EXPERIMENT_ID, WORKER_ORDER, WORKERS, check_coverage
+from .profile import check_profile_gpu
+from .stages import DEFAULT_GPU, EXPERIMENT_ID, WORKER_ORDER, WORKERS, check_coverage, worker_designs
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PATH_KEYS = ("experiment_dir", "python", "source_root", "orchestration_root", "baseline_dir",
              "checkpoint_inventory", "source_manifest", "validation_bank_dir")
 CONFIG_KEYS = ("experiment_id",) + PATH_KEYS + ("maps",)
+OPTIONAL_KEYS = ("gpu",)
 CPU_PROBE = runtime_probe(VERSIONS[2:])   # versions, policy_study origin, CPU affinity; no torch import
+
+
+def gpu_spec(value):
+    """{"family": str, "memory_mib": (low, high)} from the optional config value (None = defaults)."""
+    if value is None:
+        return dict(DEFAULT_GPU)
+    if not isinstance(value, dict) or sorted(value) != ["family", "memory_mib"]:
+        raise BlockedError('gpu must be {"family": "...", "memory_mib": [low, high]}')
+    family, memory = value["family"], value["memory_mib"]
+    if not isinstance(family, str) or not family.strip() or family != family.strip():
+        raise BlockedError(f"gpu.family must be a nonempty device-name substring, got {family!r}")
+    if (not isinstance(memory, list) or len(memory) != 2
+            or not all(isinstance(m, int) and not isinstance(m, bool) for m in memory)
+            or not 0 < memory[0] <= memory[1]):
+        raise BlockedError(f"gpu.memory_mib must be [low, high] positive integers MiB, got {memory!r}")
+    return {"family": family, "memory_mib": tuple(memory)}
+
+
+def designs_for(cfg):
+    return worker_designs(cfg["gpu"]["family"])
 
 
 def load_config(path):
@@ -39,7 +67,8 @@ def load_config(path):
     cfg = read_json(path)
     if not isinstance(cfg, dict):
         raise BlockedError(f"{path}: config must be a JSON object")
-    unknown, missing = sorted(set(cfg) - set(CONFIG_KEYS)), [k for k in CONFIG_KEYS if k not in cfg]
+    unknown = sorted(set(cfg) - set(CONFIG_KEYS) - set(OPTIONAL_KEYS))
+    missing = [k for k in CONFIG_KEYS if k not in cfg]
     if unknown or missing:
         raise BlockedError(f"{path}: unknown keys {unknown}, missing keys {missing}")
     if cfg["experiment_id"] != EXPERIMENT_ID:
@@ -54,7 +83,7 @@ def load_config(path):
     PathMap(cfg["maps"])
     if Path(cfg["experiment_dir"]).name != EXPERIMENT_ID:
         raise BlockedError(f"experiment_dir must be a directory named {EXPERIMENT_ID}")
-    return dict(cfg)
+    return dict(cfg, gpu=gpu_spec(cfg.get("gpu")))
 
 
 def input_roots(cfg):
@@ -120,9 +149,10 @@ def preflight(cfg, run=subprocess.run):
     check_paths(cfg, baseline["protected"])
     runtime = cpu_runtime(cfg, run)
     campaign = Path(cfg["experiment_dir"]).resolve()
+    designs = designs_for(cfg)
     workers = {}
     for worker in WORKER_ORDER:
-        design = DESIGNS[worker]
+        design = designs[worker]
         check_runtime({"runtime": runtime}, baseline["chosen"], design)
         if (campaign / f"{worker}.lock").exists():
             raise BlockedError(f"{campaign / (worker + '.lock')} exists: a worker may be running; if stale, "
@@ -131,11 +161,13 @@ def preflight(cfg, run=subprocess.run):
         info = {"tasks": list(design.tasks), "design": design.counts(), "plan": "absent (created by the worker)"}
         if (root / "plan.json").exists():
             plan, root, sha = load_plan(root / "plan.json", design)
+            check_profile_gpu(plan["profile"], cfg["gpu"])
             check_inputs(plan, root)
             info["plan"] = {"sha256": sha, "gpu_uuid": plan["profile"]["gpu_uuid"], "host": plan["profile"]["host"],
                             "complete": {s: "%d/%d" % stage_status(plan, root, sha, s, design) for s in STAGES}}
         elif root.exists() and any(root.iterdir()):
             raise BlockedError(f"{root} is not empty but has no plan.json")
         workers[worker] = info
-    return {"experiment_id": EXPERIMENT_ID, "experiment_dir": str(campaign), "totals": totals, "workers": workers,
+    return {"experiment_id": EXPERIMENT_ID, "experiment_dir": str(campaign), "gpu": cfg["gpu"],
+            "totals": totals, "workers": workers,
             "runtime": {k: runtime[k] for k in VERSIONS}}

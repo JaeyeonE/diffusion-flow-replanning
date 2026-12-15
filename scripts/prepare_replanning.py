@@ -7,6 +7,7 @@ Read-only unless --write-plan. Implementation and full usage: experiment_tools/a
         --source-manifest .../source_manifest.json \\
         --validation-bank-dir DIR --baseline-host HOST --baseline-gpu-name "GPU NAME" \\
         [--source-root REPO] [--worker single_gpu|gpu0_transport|gpu1_other] \\
+        [--transport-gpu-uuid GPU-...  (required for gpu0_transport only)] \\
         [--write-plan EXPERIMENTS/1105_replanning-budget]
 """
 import sys

@@ -7,6 +7,10 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import re
+
+
+NVIDIA_GPU_UUID_RE = re.compile(r"GPU-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 
 class BlockedError(RuntimeError):

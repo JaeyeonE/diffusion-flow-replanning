@@ -1,22 +1,26 @@
 """Per-worker paired reports and the overall success-rate aggregate of 1106_replanning-hawk.
 
     <out>/<worker>/same_environment_receipt.json  reference + main checks of that worker's tasks
-    <out>/<worker>/timing-evidence.json           both H on that worker's A100 / runtime / CPU set
+    <out>/<worker>/timing-evidence.json           both H on that worker's GPU / runtime / CPU set
     <out>/<worker>/report/                        H8/H2 success and timing for that task subset
     <out>/overall/                                success-rate aggregate of the verified worker reports
 
 The overall report is written only after the worker plans pass the coverage check (exactly the
-5 tasks, no overlap, fixed K/seeds/episodes, shared inputs, distinct GPUs). Its latency is never
-official: the two workers measured on different physical GPUs, so latency deltas stay per worker.
+5 tasks, no overlap, fixed K/seeds/episodes, shared inputs, distinct GPUs of the configured family
+and memory range). Its latency is never official: the two workers measured on different physical
+GPUs, so latency deltas stay per worker.
 """
 from pathlib import Path
 
-from ..common import BlockedError, overlaps, sha256_file
+from ..common import BlockedError, overlaps, read_json, sha256_file
+from ..evaluation import log_paths
 from ..paired import report as engine
 from ..paired.plan import load_plan
 from ..paired.spec import STAGES, PairedDesign
-from .config import input_roots, load_config
-from .stages import DESIGNS, EXCLUSIVE_BASIS, EXPERIMENT_ID, GPU_FAMILY, WORKER_ORDER, check_coverage
+from .config import designs_for, input_roots, load_config
+from .profile import check_profile_gpu
+from .slurm import check_scheduler_evidence
+from .stages import DEFAULT_GPU, EXCLUSIVE_BASIS, EXPERIMENT_ID, WORKER_ORDER, check_coverage, worker_designs
 
 SHARED_PLAN_KEYS = ("source_root", "protected", "inputs", "code_sha256", "fixed", "path_maps")
 MIXED_GPU_REASON = ("workers ran on different physical GPUs; latency comparisons are official only inside "
@@ -25,19 +29,34 @@ MIXED_GPU_REASON = ("workers ran on different physical GPUs; latency comparisons
 
 def worker_limitations(worker, plan):
     p = plan["profile"]
-    return [f"This report covers only {plan['worker_tasks']} evaluated by {worker} on one {GPU_FAMILY} "
+    return [f"This report covers only {plan['worker_tasks']} evaluated by {worker} on one {plan['gpu_family']} "
             f"({p['gpu_uuid']}, host {p['host']}, CPUs {p['cpu_affinity']}); other tasks are in the other "
             "worker report.",
             "GPU exclusivity is the Slurm gres binding of one GPU to the job step; the node, CPU memory bandwidth "
             "and file system may be shared with other jobs, which can affect wall-clock timing."]
 
 
-def check_campaign(campaign):
+def check_allocations(plan, root):
+    """Every launch allocation of a completed condition agrees with its own scheduler evidence."""
+    for c in plan["conditions"]:
+        receipt = log_paths(c, root)[1]
+        if receipt.is_file():
+            allocation = read_json(receipt).get("allocation")
+            try:
+                check_scheduler_evidence(allocation)
+            except (AttributeError, TypeError):
+                raise BlockedError(f"{c['name']}: launch allocation missing") from None
+
+
+def check_campaign(campaign, gpu=DEFAULT_GPU):
     """Load every worker plan and check coverage and shared identity. Returns ({worker: (plan, root, sha)}, totals)."""
     campaign = Path(campaign).resolve()
-    plans = {w: load_plan(campaign / w / "plan.json", DESIGNS[w]) for w in WORKER_ORDER}
+    designs = worker_designs(gpu["family"])
+    plans = {w: load_plan(campaign / w / "plan.json", designs[w]) for w in WORKER_ORDER}
+    for plan, _, _ in plans.values():
+        check_profile_gpu(plan["profile"], gpu)
     totals = check_coverage({w: tuple(plans[w][0]["worker_tasks"]) for w in WORKER_ORDER})
-    full = PairedDesign(EXPERIMENT_ID, GPU_FAMILY)
+    full = PairedDesign(EXPERIMENT_ID, gpu["family"])
     for stage in STAGES:
         rows = sorted((c["task"], c["method"], c["train_seed"], c["steps"], c["action_horizon"], c["episodes"])
                       for plan, _, _ in plans.values() for c in plan["conditions"] if c["stage"] == stage)
@@ -59,11 +78,13 @@ def check_campaign(campaign):
     return plans, totals
 
 
-def analyze_worker(campaign, worker, output, n_boot=10000):
+def analyze_worker(campaign, worker, output, n_boot=10000, gpu=DEFAULT_GPU):
     """Full re-audit and the paired H8/H2 report of one worker (its task subset only)."""
-    design = DESIGNS[worker]
+    design = worker_designs(gpu["family"])[worker]
     path = Path(campaign).resolve() / worker / "plan.json"
-    plan = load_plan(path, design)[0]
+    plan, root, _ = load_plan(path, design)
+    check_profile_gpu(plan["profile"], gpu)
+    check_allocations(plan, root)
     return engine.analyze_plan(path, output, design, n_boot=n_boot,
                                evidence_extra={"worker": worker, "exclusive_basis": EXCLUSIVE_BASIS},
                                limitations=worker_limitations(worker, plan))
@@ -110,7 +131,7 @@ def combine(reports, plans, totals, output):
         "experiment_id": EXPERIMENT_ID, "status": status,
         "official_comparison": official, "official_success_rate_comparison": official,
         "official_latency_comparison": False, "latency_gate": None,
-        "latency_scope": "per worker only (one physical A100 each); no combined latency comparison",
+        "latency_scope": "per worker only (one physical GPU each); no combined latency comparison",
         "latency_comparison_reasons": [MIXED_GPU_REASON],
         "coverage": {"workers": {w: plans[w][0]["worker_tasks"] for w in WORKER_ORDER},
                      "exact_partition_of_tasks": True, "totals": totals},
@@ -132,14 +153,15 @@ def analyze(config_path, output, worker=None, n_boot=10000):
     for root in (*(campaign / w for w in WORKER_ORDER), *input_roots(cfg)):
         if overlaps(output, root):
             raise BlockedError(f"analysis directory overlaps {root}")
+    gpu = cfg["gpu"]
     if worker is not None:
-        if worker not in DESIGNS:
+        if worker not in designs_for(cfg):
             raise BlockedError(f"unknown worker {worker!r}")
-        return {worker: analyze_worker(campaign, worker, output / worker, n_boot)}, None
-    plans, totals = check_campaign(campaign)
+        return {worker: analyze_worker(campaign, worker, output / worker, n_boot, gpu)}, None
+    plans, totals = check_campaign(campaign, gpu)
     if output.exists():
         raise BlockedError("use a new analysis directory")
-    reports = {w: analyze_worker(campaign, w, output / w, n_boot) for w in WORKER_ORDER}
+    reports = {w: analyze_worker(campaign, w, output / w, n_boot, gpu) for w in WORKER_ORDER}
     overall = combine(reports, plans, totals, output)
     write_outputs(overall, output / "overall")
     return reports, overall

@@ -1,4 +1,4 @@
-"""1106_replanning-hawk: fresh paired H8/H2 evaluation by two A100 workers in one Slurm job.
+"""1106_replanning-hawk: fresh paired H8/H2 evaluation by two single-GPU workers in one Slurm job.
 
     stages   experiment id, worker task partition, Slurm request, designs and coverage check
     config   input config JSON (paths, interpreter, sources) and CPU-only preflight

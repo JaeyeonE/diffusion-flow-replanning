@@ -1,7 +1,7 @@
-"""Two A100 workers of 1106_replanning-hawk in one Slurm job (paired H8/H2 evaluation).
+"""Two single-GPU workers of 1106_replanning-hawk in one Slurm job (paired H8/H2 evaluation).
 
 Commands: prepare, worker, status, analyze. Implementation: experiment_tools/hawk/ (cli.py).
-Batch template: configs/jyheo-replanning-hawk.sbatch. Usage: docs/hawk.md.
+Batch template: configs/replanning-slurm.sbatch. Usage: docs/hawk.md.
 """
 import sys
 

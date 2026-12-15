@@ -10,7 +10,9 @@ Default is a read-only status/dry run. Stages are separate and run in order:
 Split worker plans (plan.worker, from prepare --worker) run only their own stages, in order:
 gpu0_transport validation -> timing_replay (Transport H=8 on the 50 test scenes; receipt holds
 output hashes, no latency tolerance) -> main; gpu1_other validation -> calibration -> main.
-Allocation is checked against plan.execution_hardware.
+Allocation is checked against plan.execution_hardware. For gpu0_transport that is the GPU0 UUID
+stored in plan.transport_gpu_uuid; older plans without it use their own execution_hardware UUID,
+and host and GPU model must still equal the baseline.
 
 Receipts are never trusted as a flag: every gate re-audits the receipted outputs and
 artifacts and requires the recomputed checks to equal the receipt.
@@ -100,8 +102,11 @@ def load_plan(plan_path):
     if "worker" not in plan and "execution_hardware" not in plan:  # plans written before worker split
         plan.update(worker="single_gpu", execution_hardware=plan.get("baseline_hardware"))
     check_matrix(plan)
+    uuid, hw = plan.get("transport_gpu_uuid"), plan.get("execution_hardware")
+    if plan["worker"] == "gpu0_transport" and "transport_gpu_uuid" not in plan and isinstance(hw, dict):
+        uuid = hw.get("gpu_uuid")  # written before --transport-gpu-uuid: use the plan's own recorded GPU0
     try:
-        expected = worker_hardware(plan["baseline_hardware"], plan["worker"])
+        expected = worker_hardware(plan["baseline_hardware"], plan["worker"], uuid)
     except (KeyError, TypeError):
         raise BlockedError("plan baseline_hardware malformed") from None
     if plan.get("execution_hardware") != expected:

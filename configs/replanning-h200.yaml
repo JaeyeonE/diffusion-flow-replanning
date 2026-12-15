@@ -1,31 +1,28 @@
+# Pod template for the H200 runner. Render with envsubst before applying;
+# see docs/h200.md for the required variables and an example.
 apiVersion: v1
 kind: Pod
 metadata:
-  name: jyheo-replanning-h200
-  namespace: aga
+  name: replanning-h200
   labels:
-    owner: jyheo
     project: diffusion-flow-replanning
 spec:
   restartPolicy: Never
   nodeSelector:
-    kubernetes.io/hostname: gpuh200-01
-  securityContext:
-    runAsUser: 1026
-    runAsGroup: 1026
+    ${H200_NODE_LABEL_KEY}: "${H200_NODE_LABEL_VALUE}"
   volumes:
-    - name: home
+    - name: workspace
       persistentVolumeClaim:
-        claimName: aga-pvc
+        claimName: ${H200_PVC}
     - name: shm
       emptyDir:
         medium: Memory
         sizeLimit: 4Gi
   containers:
     - name: evaluation
-      image: login.local:8888/ost-hub/cuda12.1-pytorch2.3-py3.10:2024-05-01
+      image: ${H200_IMAGE}
       imagePullPolicy: IfNotPresent
-      workingDir: /home/aga
+      workingDir: /workspace
       command: ["/bin/sh", "-c"]
       args: ["sleep infinity"]
       securityContext:
@@ -51,7 +48,7 @@ spec:
           memory: 32Gi
           nvidia.com/gpu: "1"
       volumeMounts:
-        - name: home
-          mountPath: /home/aga
+        - name: workspace
+          mountPath: /workspace
         - name: shm
           mountPath: /dev/shm

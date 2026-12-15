@@ -6,6 +6,7 @@ scontrol record -> plan (created once from this execution, otherwise loaded and 
 allocation record of this step -> validation, reference, main through the paired engine.
 A failure stops the worker (srun --kill-on-bad-exit=1 then stops the other task); nothing retries.
 """
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -17,8 +18,7 @@ from ..paired import launch as engine
 from ..paired.plan import PathMap, build_plan, load_plan
 from ..paired.spec import STAGES
 from . import profile as hawk_profile, slurm
-from .config import check_paths, load_config
-from .stages import DESIGNS
+from .config import check_paths, designs_for, load_config
 
 
 def acquire_worker_lock(campaign, worker, env):
@@ -58,14 +58,15 @@ def prepare_plan(root, baseline, profile, mapper, design):
 def run_worker(config_path, environ=None, runner=subprocess.run, resolve=None, capture=None, scontrol=None):
     """Run every stage of this task's worker. Returns the plan path."""
     environ = os.environ if environ is None else environ
-    resolve = hawk_profile.resolve_device if resolve is None else resolve
-    capture = hawk_profile.capture_profile if capture is None else capture
-    scontrol = slurm.query_job if scontrol is None else scontrol
     cfg = load_config(config_path)
+    gpu = cfg["gpu"]
+    resolve = partial(hawk_profile.resolve_device, gpu=gpu) if resolve is None else resolve
+    capture = partial(hawk_profile.capture_profile, gpu=gpu) if capture is None else capture
+    scontrol = slurm.query_job if scontrol is None else scontrol
     check_paths(cfg)
     env = slurm.read_slurm_env(environ)
     worker = env["worker"]
-    design = DESIGNS[worker]
+    design = designs_for(cfg)[worker]
     campaign = Path(cfg["experiment_dir"]).resolve()
     campaign.mkdir(exist_ok=True)
     lock = acquire_worker_lock(campaign, worker, env)
@@ -80,6 +81,7 @@ def run_worker(config_path, environ=None, runner=subprocess.run, resolve=None, c
         profile = capture(python, source, worker, environ)
         if profile["gpu_uuid"] != uuid or profile["worker"] != worker:
             raise BlockedError("profile GPU/worker differs from the resolved device")
+        hawk_profile.check_profile_gpu(profile, gpu)
         job = slurm.scheduler_state(scontrol(env["job_id"]), env)
         root = campaign / worker
         plan_path = prepare_plan(root, baseline, profile, mapper, design)
