@@ -55,7 +55,7 @@ echo "numpy<2" >> "$CONSTRAINTS"
 "${PIP[@]}" install -c "$CONSTRAINTS" \
   "numpy<2" "mujoco==3.2.7" "robosuite==1.5.1" \
   "diffusers==0.11.1" "huggingface_hub==0.23.4" "transformers==4.41.2" \
-  h5py imageio imageio-ffmpeg
+  h5py imageio imageio-ffmpeg six
 "${PIP[@]}" install -c "$CONSTRAINTS" -e "$ROOT/vendor/robomimic"
 "${PIP[@]}" install -c "$CONSTRAINTS" -e "$ROOT"
 
@@ -68,6 +68,9 @@ grep -q policy_study_env.sh "$VENV/bin/activate" || \
 
 "$VPY" - <<'EOF'
 import os, numpy, torch, mujoco, robosuite, robomimic, diffusers
+from robomimic.config import config_factory
+
+config_factory("diffusion_policy")
 print("numpy", numpy.__version__, "torch", torch.__version__, "cuda", torch.version.cuda)
 print("mujoco", mujoco.__version__, "robosuite", robosuite.__version__,
       "robomimic", robomimic.__version__, "diffusers", diffusers.__version__)
