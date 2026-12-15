@@ -12,6 +12,14 @@ import subprocess
 import sys
 
 
+STUDIES = {
+    "sampling": ((1, 4, 8, 16, 50, 100), (8,)),
+    "replanning": ((1, 4, 16), (2, 8)),
+    "ddim-followup": ((2, 3), (8,)),
+    "toolhang-timeout": ((1, 16), (2, 8)),
+}
+
+
 @dataclass(frozen=True)
 class Run:
     name: str
@@ -45,14 +53,30 @@ def _steps(values, label):
     return values
 
 
-def load_plan(config_path, python=None):
+def load_plan(config_path, python=None, *, study=None, output_dir=None):
     """Paths are relative to config.root, itself relative to the JSON file."""
     config_path = Path(config_path).resolve()
     with config_path.open() as f:
         cfg = json.load(f)
     root = (config_path.parent / cfg["root"]).resolve()
+    if study is not None:
+        task = config_path.stem.removesuffix("_eval")
+        if study == "toolhang-timeout" and task != "tool_hang":
+            raise ValueError("toolhang-timeout requires configs/tool_hang_eval.json")
+        ks, hs = STUDIES[study]
+        cfg.update(
+            bank=f"runs/study/banks/{task}/test.json",
+            output_dir=f"runs/study/{study}/{task}",
+            sampler_steps=list(ks),
+            action_horizons=list(hs),
+        )
+        if study == "toolhang-timeout":
+            cfg["horizon"] = 1000
+        if study in ("ddim-followup", "toolhang-timeout"):
+            method = "diffusion" if study == "ddim-followup" else "flow"
+            cfg["models"] = [model for model in cfg["models"] if model["method"] == method]
     bank = (root / cfg["bank"]).resolve()
-    output_dir = (root / cfg["output_dir"]).resolve()
+    output_dir = (root / (output_dir or cfg["output_dir"])).resolve()
     device = cfg.get("device", "cuda:0")
     if device not in ("cuda", "cuda:0", "cpu"):
         raise ValueError(
@@ -145,9 +169,14 @@ def execute_plan(plan):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Plan or run a JSON evaluation matrix")
     parser.add_argument("--config", required=True)
+    parser.add_argument("--study", choices=STUDIES, help="use a reported grid with the archived test bank")
+    parser.add_argument("--output-dir", help="override the output directory relative to the config root")
     parser.add_argument("--execute", action="store_true", help="execute after checking all inputs and outputs")
     args = parser.parse_args(argv)
-    plan = load_plan(args.config)
+    try:
+        plan = load_plan(args.config, study=args.study, output_dir=args.output_dir)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.execute:
         return execute_plan(plan)
     print(f"Planned conditions: {len(plan.runs)} (dry run)")

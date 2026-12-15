@@ -298,8 +298,8 @@ def main(argv=None):
     # only when unset. --device cuda:0 then means the first *visible* GPU.
     os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
     if sys.platform.startswith("linux"):
-        os.environ["MUJOCO_GL"] = "egl"
-        os.environ["MUJOCO_EGL_DEVICE_ID"] = "0"
+        os.environ.setdefault("MUJOCO_GL", "egl")
+        os.environ.setdefault("MUJOCO_EGL_DEVICE_ID", "0")
     args = build_parser().parse_args(argv)
     return args.fn(args)
 

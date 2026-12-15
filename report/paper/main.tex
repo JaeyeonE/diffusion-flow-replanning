@@ -1,0 +1,192 @@
+\documentclass{article}
+
+\usepackage[final]{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{amsmath,amsfonts}
+\usepackage{booktabs}
+\usepackage{graphicx}
+
+\hypersetup{
+  pdftitle={Sampling Budget and Replanning in Diffusion and Flow Policies},
+  pdfauthor={Jaeyeon Heo and Davin Kim}
+}
+
+\title{Sampling Budget and Replanning in Diffusion and Flow Policies\\[0.5em]
+  \small\normalfont UNIST AI50201 Principles of Deep Learning --- Custom Project}
+\author{
+  Jaeyeon Heo \quad Davin Kim \\
+  Graduate School of Artificial Intelligence, UNIST \\
+  \texttt{\{jaeyeonheo,dvkim\}@unist.ac.kr}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+
+We varied two settings of a manipulation policy on five state-based robomimic tasks. The first determines how many sampling steps generate an action chunk. The second determines how many actions the robot executes before replanning. With one sampling step, DDIM succeeded in 1.5\% of trials and flow matching with Euler integration in 78.9\%. For DDIM, 89--94\% of non-gripper action components fell within 0.001 of a clipping bound in a fixed-observation probe. At two steps, the saturation rate fell below 2\% and mean success reached 73.6\%. At a budget of about two network evaluations per control step, generating a chunk in 16 steps and executing eight actions yielded higher success than generating it in four steps and executing two actions. The gains were 6.7 percentage points for DDIM and 7.3 for Euler.
+
+\end{abstract}
+
+\section{Introduction}
+
+An action-chunking policy predicts a sequence of controls. The robot executes part of the sequence before calling the policy again \citep{chi2023diffusion}. We call these settings the sampling depth $K$, or the number of network evaluations per chunk, and the execution horizon $H$, or the number of actions executed before replanning. A full execution prefix costs $K/H$ network evaluations per control step. Two settings can therefore have the same budget and still differ in how often the robot acts on a new observation.
+
+We hold the training data, U-Net architecture, and training budget fixed across an $\epsilon$-prediction diffusion policy sampled with DDIM and a flow-matching policy sampled with Euler integration. We first reduce $K$ at fixed $H$ and inspect the generated actions where success drops. We then vary $K$ and $H$ together to test whether a robot can make up for shallow sampling by replanning more often.
+
+\section{Related Work}
+
+Diffusion Policy applies iterative denoising to action chunks \citep{chi2023diffusion}. DDIM shortens sampling for a trained diffusion model \citep{song2021denoising}. Flow matching trains a network to predict a velocity field \citep{lipman2023flow}. ActionFlow found an advantage for flow matching at two inference steps on several robomimic tasks \citep{funk2024actionflow}, and PRISM reported low success for one-step DDIM on robomimic PH \citep{bhaskar2026prism}. In our matched U-Net comparison, we examine the failure by measuring the executed portion of the sampled chunk.
+
+Recent flow-policy studies varied sampling depth and execution horizon in vision-language-action models \citep{sujit2026onestep,yang2026coupling}. Here, both generators face the same two horizons, with a direct comparison between two allocations of the same nominal evaluation budget.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/sampling-and-saturation.pdf}
+\caption{\textbf{DDIM success rises as action saturation drops.} A shows five-task mean success at $H=8$. Open markers are the $K=2,3$ DDIM follow-up. B shows the fraction of executed non-gripper components with $|a|\geq0.999$. Each point is a task mean over three checkpoints. Vertical marks span the five task means for each setting.}
+\label{fig:sampling}
+\end{figure*}
+
+\section{Policies and One-Step Predictions}
+
+Both policies use a conditional 1-D U-Net with about 66 million parameters. From two consecutive state observations $c$, the network generates 16 min--max normalized actions. The rollout executes $H$ actions beginning at zero-based index 1, the current control step.
+
+\paragraph{Diffusion with DDIM.}
+We train the robomimic diffusion policy to predict Gaussian noise using 100 training timesteps and a squared-cosine schedule. At evaluation, deterministic DDIM ($\eta=0$) traverses a grid from timestep $99$ to the clean endpoint in $K$ steps. Its predicted clean action chunk before clipping is
+\begin{equation}
+\widehat a_0 =
+  \frac{x_t - \sqrt{1-\bar\alpha_t}\,\widehat\epsilon_\theta(x_t,t,c)}
+       {\sqrt{\bar\alpha_t}}.
+\label{eq:ddim}
+\end{equation}
+Here $x_t$ is the noisy chunk and $\bar\alpha_t$ is its cumulative signal coefficient. At $K=1$, DDIM clips the estimate from $t=99$ to $[-1,1]$ and returns it. At that timestep, $\bar\alpha_{99}\approx2.4\times10^{-7}$, so for fixed $x_t$ the reconstruction amplifies noise prediction error by about $2{,}000$ before clipping. At larger $K$, later steps can modify the first estimate. Low signal-to-noise ratios are a known source of poor conditioning in $\epsilon$-prediction \citep{salimans2022progressive,lin2024common}.
+
+\paragraph{Flow matching with Euler.}
+We sample $u$ uniformly on $[0,1]$ and mix the target chunk $a$ with independent Gaussian noise $z$ to form $x_u=(1-u)z+ua$. The model predicts $a-z$ under squared-error loss. We integrate the learned velocity from 0 to 1 in $K$ uniform Euler steps and clip the result. A single step returns $z+v_\theta(z,0,c)$ before clipping. For regression at the endpoint $u=0$, the ideal squared-error predictor is $\mathbb E[a\mid c]-z$. Adding $z$ would recover the conditional mean, which motivates testing sensitivity to the initial noise \citep{pan2026noising}.
+
+\section{Experimental Protocol}
+\label{sec:protocol}
+
+\paragraph{Data and training.}
+Training uses robomimic v1.5 low-dimensional proficient-human demonstrations for Lift, Can, Square, Transport, and ToolHang \citep{mandlekar2022what}. Each method trains for 200,000 updates with AdamW, batch size 100, and cosine decay from $10^{-4}$. We evaluate the final exponential-moving-average weights from three independent runs per task and method (seeds 0, 1, 2).
+
+\paragraph{Rollouts.}
+Each task starts from a shared bank of 50 simulator resets. A rollout succeeds when it meets the task's success condition by 400 steps for Lift, Can, and Square or 700 for Transport and ToolHang. The 20,100 test rollouts in Table~\ref{tab:design} include 4,500 reevaluations of the same checkpoint, scene, and episode seed on a second server.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}clrr@{}}
+\toprule
+Group & Sampling depths $K$ & $H$ & Rollouts \\
+\midrule
+A & 1, 4, 8, 16, 50, 100 & 8 & 9,000 \\
+B & 1, 4, 16 & 2, 8 & 9,000 \\
+C & 2, 3 (DDIM) & 8 & 1,500 \\
+C & 1, 16 (ToolHang Euler) & 2, 8 & 600 \\
+\bottomrule
+\end{tabular}
+\caption{Closed-loop evaluations. Groups A and C used AGA01 RTX PRO 6000 GPUs. Group B used Hawk A100 GPUs. The 600 ToolHang rollouts in Group C used a 1,000-step cap.}
+\label{tab:design}
+\end{table}
+
+\paragraph{Action probe.}
+For each checkpoint, we collect observations from three validation rollouts at $(K,H)=(16,8)$. At each observation, we reuse 32 Gaussian noise draws at $K\in\{1,2,4,16\}$ and measure saturation ($|a|\geq0.999$) and standard deviation across draws in the eight executed steps. Both metrics use only non-gripper components. We average calls within each checkpoint, then average the three checkpoints per task.
+
+\paragraph{Aggregation and cost.}
+We weight tasks and seeds equally. The 95\% percentile intervals use 10,000 bootstrap draws over seeds and scenes within each task. Comparisons share scene draws. They share seed draws only within the same policy. We count network evaluations per control step, including partial final chunks. Generation time covers observation processing, sampling, and action conversion with GPU synchronization. Each timing comparison uses a single GPU.
+
+\section{Results}
+
+\subsection{DDIM recovers at two sampling steps}
+
+At $H=8$, one-step DDIM reached 1.5\% mean success and one-step Euler reached 78.9\% (Figure~\ref{fig:sampling}A). The gap was 77.5 percentage points (pp), with a 95\% interval of $[73.5,81.3]$. For $K\geq4$, mean gaps ranged from 0.3 to 2.7 pp and all intervals spanned zero. Euler's one-step result varied by task. It reached 100.0\% on Lift and 99.3\% on Can, but ToolHang success fell from 63.3\% at $K=100$ to 47.3\% at $K=1$.
+
+For DDIM, 89--94\% of non-gripper action components were near a bound at $K=1$, compared with 0.0--1.8\% at $K=2$ (Figure~\ref{fig:sampling}B). Mean success rose to 73.6\% at two steps and 77.5\% at three, against 80.7\% at four. ToolHang and Transport still trailed their four-step results by 14.0 pp at $K=2$. Euler's mean noise-induced standard deviations were small at both one step (0.010--0.012 across tasks) and 16 steps (0.004--0.018). This pattern fits either an endpoint predictor close to the conditional mean or a narrow conditional action distribution.
+
+\newpage
+\subsection{Allocating the same inference budget}
+
+At $K/H=2$, $(K,H)=(16,8)$ gained 6.7 pp for DDIM and 7.3 pp for Euler over $(4,2)$ (Figure~\ref{fig:budget}). Measured evaluation counts per control step differed by at most 6\%. The ratio of generation times for $(4,2)$ to $(16,8)$ ranged from 0.96 to 1.13 across task--policy pairs. Most of the gain came from ToolHang, Square, and Transport.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/matched-budget.pdf}
+\caption{\textbf{ToolHang showed the largest gain with $(K,H)=(16,8)$.} Points show the gain from $(K,H)=(16,8)$ over $(4,2)$ on Hawk. Both allocations cost about two network evaluations per control step. The 95\% bootstrap intervals for the mean are $[1.9,11.5]$ pp for DDIM and $[2.4,12.1]$ pp for Euler.}
+\label{fig:budget}
+\end{figure}
+
+At fixed $K$, shortening $H$ from eight to two increased generation time per control step by 3.3--4.0$\times$. For $K=4$ and $K=16$, mean success fell by 4.4--6.9 pp across the two policies. On ToolHang, one-step Euler dropped from 52.7\% to 30.0\% on Hawk ($-22.7$ pp, 95\% interval $[-36.0,-8.7]$).
+
+\subsection{An extra 300 steps left most of the ToolHang gap intact}
+
+We scored the same 1,000-step ToolHang episodes at step 700 and at step 1,000. For Euler, the difference between $H=2$ and $H=8$ stayed at $-16.0$ pp with $K=16$ and narrowed from $-17.3$ to $-14.7$ pp with $K=1$.
+
+Across 4,500 pairs of matching $H=8$ rollouts, 6.8\% of outcomes differed between AGA01 and Hawk. On ToolHang the rate was 26.1\%. When we reran ToolHang Euler on AGA01 at $H=8$, $K\in\{1,16\}$, all 300 episodes matched the original outcomes and termination steps at the 700-step cutoff. Shortening $H$ lowered one-step Euler success on both servers.
+
+\newpage
+\section{Discussion}
+
+\paragraph{Why one-step DDIM can saturate.}
+At $K=1$, the poorly conditioned estimate in Equation~\ref{eq:ddim} is also the action chunk the robot receives after clipping. The probe recorded high saturation under this setting, and a second step reduced saturation and raised success. Varying the prediction target or the starting timestep separately would show how much each contributes to the failure.
+
+\paragraph{What the horizon comparison measures.}
+Shortening $H$ changes the action prefix and when the policy draws fresh noise. Either could affect the next observation and the next chunk. Our timeout check bounds how much the extra 300 steps helped on ToolHang. Aligning noise draws by control time and measuring transitions at chunk boundaries would help separate the effects of resampling and execution.
+
+\paragraph{Scope.}
+Three seeds give a limited view of training variability, and the bootstrap intervals are descriptive across the contrasts. The policies use simulator state and proficient-human demonstrations. The simulator waits for the policy, so the generation times measure inference cost under synchronous execution.
+
+\section{Conclusion}
+
+Two sampling steps recovered most of the success lost by one-step DDIM on these five tasks. At the tested budget and horizons, both policies succeeded more often when they generated chunks in more steps and executed a longer prefix.
+
+\section*{Team Contributions}
+
+Team UJUMONJI. Davin Kim implemented and trained the diffusion and flow policies and prepared the checkpoints. Jaeyeon Heo led simulation integration, experimental design and evaluation, and analysis of the rollout and action-probe results.
+
+\onecolumn
+\bibliography{references}
+
+\clearpage
+\appendix
+
+\section{Detailed Results and Reproduction}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_success_vs_K.pdf}
+\caption{Main sampling sweep on AGA01 at $H=8$. Small points show individual training seeds, and lines show their means. The separate DDIM follow-up at $K=2,3$ is in Table~\ref{tab:fine}.}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_H2_minus_H8.pdf}
+\caption{Success difference ($H=2$ minus $H=8$) on Hawk for each task, method, and sampling depth. Large points are means, small points are training seeds, and horizontal bars show 95\% bootstrap intervals. The gray bands show the largest absolute difference in the three-seed mean observed across servers for each task at $H=8$.}
+\end{figure}
+
+\begin{table}[!ht]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Task & $K=1$ & $K=2$ & $K=3$ & $K=4$ \\
+\midrule
+Lift & 7.3 & 100.0 & 100.0 & 100.0 \\
+Can & 0.0 & 98.7 & 99.3 & 98.7 \\
+Square & 0.0 & 77.3 & 84.0 & 84.7 \\
+Transport & 0.0 & 55.3 & 64.0 & 69.3 \\
+ToolHang & 0.0 & 36.7 & 40.0 & 50.7 \\
+\midrule
+Mean & 1.5 & 73.6 & 77.5 & 80.7 \\
+\bottomrule
+\end{tabular}
+\caption{DDIM success (\%) at $H=8$ on AGA01. Groups A ($K=1,4$) and C ($K=2,3$) share checkpoints, test scene banks, and evaluation code.}
+\label{tab:fine}
+\end{table}
+
+The project repository contains the policy adapters, rollout CLI, scene-bank utilities, and run configurations at \href{https://github.com/JaeyeonE/diffusion-flow-replanning}{\texttt{JaeyeonE/diffusion-flow-replanning}}. The main sampling sweep used revision \texttt{b9f423b}. The Hawk evaluation used revision \texttt{9685586}, which retains the same sampler and rollout code. The follow-up used the evaluation source snapshot and matching checkpoint hashes. Each rollout record includes the scene ID, episode seed, success indicator, termination step, call count, and generation time. The 180 Hawk validation rollouts and action-probe validation rollouts are separate from the test results.
+\end{document}

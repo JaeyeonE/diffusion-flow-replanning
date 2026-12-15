@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Creates an isolated venv on the Linux GPU server. Never uses sudo and never
-# installs into the system/global interpreter. Not yet executed end to end.
+# Creates an isolated venv on a Linux CUDA host. Never uses sudo and never
+# installs into the system/global interpreter.
 #
-# Required (PyTorch wheel for the server CUDA/Blackwell GPU is NOT pinned here):
-#   TORCH_INDEX_URL  e.g. the PyTorch wheel index matching the server CUDA
+# Required (choose the PyTorch wheel matching your CUDA driver):
+#   TORCH_INDEX_URL  PyTorch wheel index URL for your CUDA version
 #   TORCH_SPEC       e.g. "torch==<ver> torchvision==<ver>"
 # Optional:
 #   VENV (default .venv), DOWNLOAD_DATASET=1, DATA_DIR (default data)
+#   CUDA_VISIBLE_DEVICES, MUJOCO_GL (default egl), MUJOCO_EGL_DEVICE_ID are
+#   respected if already set, both here and after venv activation.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,12 +30,12 @@ done
 [[ -n "$PY" ]] || { echo "[setup] need python3.10 or python3.11"; exit 1; }
 echo "[setup] base interpreter: $PY ($("$PY" --version))"
 
-command -v nvidia-smi >/dev/null || { echo "[setup] nvidia-smi not found"; exit 1; }
-nvidia-smi -i 0 --query-gpu=name,driver_version,memory.total,compute_cap --format=csv
-export CUDA_VISIBLE_DEVICES=0 MUJOCO_GL=egl MUJOCO_EGL_DEVICE_ID=0
+export MUJOCO_GL="${MUJOCO_GL:-egl}"
+echo "[setup] CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES-<unset>}" \
+  "MUJOCO_GL=$MUJOCO_GL MUJOCO_EGL_DEVICE_ID=${MUJOCO_EGL_DEVICE_ID-<unset>}"
 
 if [[ -z "${TORCH_INDEX_URL:-}" || -z "${TORCH_SPEC:-}" ]]; then
-  echo "[setup] set TORCH_INDEX_URL and TORCH_SPEC explicitly (Blackwell wheel not verified here)"
+  echo "[setup] set TORCH_INDEX_URL and TORCH_SPEC explicitly"
   exit 1
 fi
 
@@ -51,29 +53,33 @@ CONSTRAINTS="$ROOT/logs/constraints_$TS.txt"
 "${PIP[@]}" freeze | grep -iE '^(torch|torchvision)==' > "$CONSTRAINTS"
 echo "numpy<2" >> "$CONSTRAINTS"
 "${PIP[@]}" install -c "$CONSTRAINTS" \
-  "numpy<2" "mujoco>=3.2.3,<3.3" "robosuite==1.5.1" \
+  "numpy<2" "mujoco==3.2.7" "robosuite==1.5.1" \
   "diffusers==0.11.1" "huggingface_hub==0.23.4" "transformers==4.41.2" \
   h5py imageio imageio-ffmpeg
 "${PIP[@]}" install -c "$CONSTRAINTS" -e "$ROOT/vendor/robomimic"
 "${PIP[@]}" install -c "$CONSTRAINTS" -e "$ROOT"
 
+# Only fill in a default renderer; never override the caller's GPU selection.
 cat > "$VENV/policy_study_env.sh" <<'EOF'
-export CUDA_VISIBLE_DEVICES=0
-export MUJOCO_GL=egl
-export MUJOCO_EGL_DEVICE_ID=0
+export MUJOCO_GL="${MUJOCO_GL:-egl}"
 EOF
 grep -q policy_study_env.sh "$VENV/bin/activate" || \
   echo "source \"$VENV/policy_study_env.sh\"" >> "$VENV/bin/activate"
 
 "$VPY" - <<'EOF'
-import numpy, torch, mujoco, robosuite, robomimic, diffusers
+import os, numpy, torch, mujoco, robosuite, robomimic, diffusers
 print("numpy", numpy.__version__, "torch", torch.__version__, "cuda", torch.version.cuda)
 print("mujoco", mujoco.__version__, "robosuite", robosuite.__version__,
       "robomimic", robomimic.__version__, "diffusers", diffusers.__version__)
 assert torch.cuda.is_available(), "CUDA not available in venv torch"
-print("gpu0", torch.cuda.get_device_name(0), "capability", torch.cuda.get_device_capability(0))
-x = torch.ones(8, device="cuda") * 2
-torch.cuda.synchronize()
+dev = torch.cuda.current_device()
+print("CUDA_VISIBLE_DEVICES", os.environ.get("CUDA_VISIBLE_DEVICES", "<unset>"),
+      "visible", torch.cuda.device_count())
+print(f"cuda:{dev}", torch.cuda.get_device_name(dev),
+      "capability", torch.cuda.get_device_capability(dev),
+      "memory_GiB", round(torch.cuda.get_device_properties(dev).total_memory / 2**30, 1))
+x = torch.ones(8, device=f"cuda:{dev}") * 2
+torch.cuda.synchronize(dev)
 assert float(x.sum()) == 16.0
 EOF
 

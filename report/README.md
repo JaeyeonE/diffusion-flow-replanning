@@ -1,7 +1,12 @@
-# report
+# Report
 
-| 경로 | 역할 |
-| --- | --- |
-| [proposal/](proposal/README.md) | 개인 제안서 LaTeX 원문, 참고문헌, Overleaf ZIP, 빌드 방법 |
+[Read the final report](paper/AI50201_Final_Report.pdf). The [LaTeX source](paper/main.tex) and its figure PDFs are in [`paper/`](paper/).
 
-본문 그림은 [figures/](../figures/README.md)에서 생성한다.
+To render the figures from the archived analysis, install the `report` extra and run the following from the repository root.
+
+```bash
+python -m pip install -e '.[report]'
+python report/paper/make_figure.py --output-dir runs/report-figures
+```
+
+To build the paper with a TeX distribution that provides `latexmk` and BibTeX, run `latexmk -pdf main.tex` from `report/paper/`.

@@ -86,8 +86,7 @@ def call(module, name, *args, **kwargs):
         return getattr(module, name)(*args, **kwargs)
     except NotImplementedError as e:
         path = module.__name__.replace(".", "/") + ".py"
-        raise SystemExit(f"error: {path}: {name}() is not implemented yet ({e}). "
-                         f"Fill its TODO following docs/policy_inference.md. No output was written.")
+        raise SystemExit(f"error: {path}: {name}() failed ({e}); see docs/policy_inference.md.")
 
 
 def main(argv=None):
@@ -96,7 +95,7 @@ def main(argv=None):
     p.add_argument("--method", required=True, choices=METHODS)
     p.add_argument("--checkpoint", required=True, help="checkpoint.pth with EMA weights")
     p.add_argument("--input", required=True, help="example_input.npz")
-    p.add_argument("--output", required=True, help=f"new NPZ with {OUTPUT_KEY} (B, 16, 7); never overwritten")
+    p.add_argument("--output", required=True, help=f"new NPZ with {OUTPUT_KEY} (B, 16, action_dim)")
     p.add_argument("--steps", type=int, default=4, help="sampler steps K (default: 4)")
     p.add_argument("--device", default="cpu", help="torch device (default: cpu)")
     p.add_argument("--reference", help=f"earlier output NPZ; must match with rtol={RTOL}, atol={ATOL}")
@@ -118,7 +117,7 @@ def main(argv=None):
         import torch
     except ImportError:
         raise SystemExit("error: torch is not installed; activate the project environment "
-                         "(docs/implementation.md#서버-설치)")
+                         "(docs/setup.md)")
     device = torch.device(a.device)
     if device.type == "cuda" and not torch.cuda.is_available():
         raise SystemExit(f"error: {a.device} requested but CUDA is unavailable; no CPU fallback")

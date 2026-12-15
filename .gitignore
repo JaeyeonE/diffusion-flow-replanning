@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 .venv/
+*.egg-info/
 .env
 .env.*
 !.env.example
@@ -9,12 +10,7 @@ __pycache__/
 /data/
 /datasets/
 /checkpoints/*
-!/checkpoints/square/
-!/checkpoints/lift/
-!/checkpoints/tool_hang/
-!/checkpoints/transport/
-/checkpoints/*/*/*
-!/checkpoints/*/*/README.md
+!/checkpoints/README.md
 /runs/
 /outputs/
 /logs/
