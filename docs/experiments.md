@@ -31,7 +31,7 @@ python scripts/run_experiments.py --config configs/can_eval.json --study replann
 
 Use `configs/{can,lift,square,tool_hang,transport}_eval.json` for the corresponding task. The matrix runner writes one JSONL file and one metadata file per condition under `runs/study/<preset>/<task>/`. Use `--output-dir` to choose a fresh directory for each run. For a single condition, run the `policy_study.cli evaluate` command printed in the preview.
 
-The sampling sweep ran on RTX PRO 6000 GPUs at revision `b9f423b`. The paired replanning sweep ran on Hawk A100 GPUs at revision `9685586` and repeated its `H=8` conditions on the same GPU as `H=2` for each task. The two follow-up sweeps used the frozen evaluation code on RTX PRO 6000 GPUs. See the [report](../report/paper/AI50201_Final_Report.pdf) for cross-server agreement and timing scope.
+The sampling sweep ran on RTX PRO 6000 GPUs at revision `b9f423b`. The paired replanning sweep ran on Hawk A100 GPUs at revision `9685586` and repeated its `H=8` conditions on the same GPU as `H=2` for each task. The two follow-up sweeps used the frozen evaluation code on RTX PRO 6000 GPUs. See the [report](AI50201_UJUMONJI_Final_Project_Report.pdf) for cross-server agreement and timing scope.
 
 ## Action probe
 

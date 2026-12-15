@@ -1,6 +1,6 @@
 # Report
 
-[Read the final report](paper/AI50201_Final_Report.pdf). The [LaTeX source](paper/main.tex) and its figure PDFs are in [`paper/`](paper/).
+[Read the final report](../docs/AI50201_UJUMONJI_Final_Project_Report.pdf). The [LaTeX source](paper/main.tex) and its figure PDFs are in [`paper/`](paper/).
 
 To render the figures from the archived analysis, install the `report` extra and run the following from the repository root.
 
